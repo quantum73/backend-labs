@@ -3,10 +3,10 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
-from fastapi.exceptions import RequestValidationError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from checkout_app import legacy
+from checkout_app.entrypoints.http.errors import install_error_handlers
 from checkout_app.settings import CheckoutSettings
 
 
@@ -37,6 +37,6 @@ def create_app(
             await engine.dispose()
 
     app = FastAPI(title="Checkout API", version="1.0.0", lifespan=lifespan)
-    app.add_exception_handler(RequestValidationError, legacy.validation_error_handler)
+    install_error_handlers(app)
     app.include_router(legacy.router)
     return app
