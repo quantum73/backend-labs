@@ -101,3 +101,9 @@ name = "Домен checkout не зависит от фреймворков и �
 type = "forbidden"
 source_modules = ["checkout_app.domain"]
 forbidden_modules = ["fastapi", "starlette", "pydantic", "sqlalchemy", "httpx", "structlog", "labkit"]
+
+[[tool.importlinter.contracts]]
+name = "Сценарии checkout не знают про HTTP и БД"
+type = "forbidden"
+source_modules = ["checkout_app.application"]
+forbidden_modules = ["fastapi", "starlette", "pydantic", "sqlalchemy", "httpx"]
