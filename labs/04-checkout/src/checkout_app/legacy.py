@@ -6,12 +6,12 @@
 """
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import httpx
 from fastapi import APIRouter, Request
-from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import (
@@ -21,12 +21,24 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     MetaData,
+    RowMapping,
     Table,
     Text,
     Uuid,
     text,
 )
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from checkout_app.domain.catalog import Product
+from checkout_app.domain.errors import (
+    PromoNotFoundError,
+    UnknownProductError,
+)
+from checkout_app.domain.money import Money, Percent
+from checkout_app.domain.order import CartItem, Order, OrderLine, OrderStatus, merge_cart
+from checkout_app.domain.pricing import Pricing
+from checkout_app.domain.promotion import Promotion, normalize_code
+from checkout_app.entrypoints.http.errors import problem
 
 metadata = MetaData()
 
@@ -85,21 +97,6 @@ order_lines = Table(
     Column("unit_price_kopecks", BigInteger, nullable=False),
 )
 
-TYPE_BASE = "https://errors.checkout.example/"
-
-
-def problem(status: int, slug: str, title: str, detail: str | None = None, **extensions: Any) -> JSONResponse:
-    body: dict[str, Any] = {"type": TYPE_BASE + slug, "title": title, "status": status}
-    if detail:
-        body["detail"] = detail
-    return JSONResponse(body | extensions, status_code=status, media_type="application/problem+json")
-
-
-async def validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, RequestValidationError)  # noqa: S101
-    errors = [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in exc.errors()]
-    return problem(422, "validation-error", "Request validation failed", errors=errors)
-
 
 class CheckoutItem(BaseModel):
     sku: Annotated[str, StringConstraints(min_length=1, max_length=64)]
@@ -156,147 +153,185 @@ async def _load_order(conn: AsyncConnection, order_id: uuid.UUID) -> dict[str, A
     }
 
 
+def _promotion_from_row(row: RowMapping) -> Promotion:
+    return Promotion(
+        code=row["code"],
+        percent=Percent(row["percent_off"]),
+        min_subtotal=Money(row["min_subtotal_kopecks"]),
+        max_discount=Money(row["max_discount_kopecks"]),
+        valid_until=row["valid_until"],
+        max_uses=row["max_uses"],
+        used_count=row["used_count"],
+    )
+
+
+def _pricing_from_row(row: RowMapping) -> Pricing:
+    return Pricing(
+        subtotal=Money(kopecks=row["subtotal_kopecks"]),
+        discount=Money(kopecks=row["discount_kopecks"]),
+        delivery_fee=Money(kopecks=row["delivery_fee_kopecks"]),
+    )
+
+
+def _order_from_row(order_row: RowMapping, order_line_rows: Sequence[RowMapping]) -> Order:
+    pricing = _pricing_from_row(order_row)
+    lines = [
+        OrderLine(
+            sku=line_row["sku"],
+            unit_price=Money(kopecks=line_row["unit_price_kopecks"]),
+            quantity=line_row["quantity"],
+        )
+        for line_row in order_line_rows
+    ]
+    return Order(
+        id=order_row["id"],
+        customer_id=order_row["customer_id"],
+        email=order_row["email"],
+        lines=tuple(lines),
+        pricing=pricing,
+        promo_code=order_row["promo_code"],
+        status=OrderStatus(order_row["status"]),
+        created_at=order_row["created_at"],
+        cancelled_at=order_row["cancelled_at"],
+    )
+
+
 @router.post("/v1/checkout")
 async def checkout(request: Request, body: CheckoutRequest) -> JSONResponse:
     engine: AsyncEngine = request.app.state.engine
     notifier: httpx.AsyncClient = request.app.state.notifier
+    now = datetime.now(UTC)
 
-    # одинаковые SKU объединяем в одну строку
-    merged: dict[str, int] = {}
-    for item in body.items:
-        merged[item.sku] = merged.get(item.sku, 0) + item.quantity
-    for sku, qty in merged.items():
-        if qty > 10:
-            return problem(422, "quantity-limit", "Too many units of one product", f"{sku}: {qty} > 10")
-
+    items = merge_cart([CartItem(i.sku, i.quantity) for i in body.items])
     async with engine.begin() as conn:
         rows = (
             (
                 await conn.execute(
                     text("SELECT sku, price_kopecks, stock FROM products WHERE sku = ANY(:skus)"),
-                    {"skus": list(merged)},
+                    {"skus": [item.sku for item in items]},
                 )
             )
             .mappings()
             .all()
         )
-        found = {row["sku"]: row for row in rows}
-        missing = [sku for sku in merged if sku not in found]
+        products: dict[str, Product] = {
+            row["sku"]: Product(row["sku"], Money(row["price_kopecks"]), row["stock"]) for row in rows
+        }
+
+        missing = [item.sku for item in items if item.sku not in products]
         if missing:
-            return problem(422, "unknown-sku", "Unknown product", ", ".join(sorted(missing)))
-        for sku, qty in merged.items():
-            if found[sku]["stock"] < qty:
-                return problem(
-                    409,
-                    "insufficient-stock",
-                    "Not enough stock",
-                    f"{sku}: requested {qty}, available {found[sku]['stock']}",
-                )
+            raise UnknownProductError(skus=missing)
 
-        subtotal = 0
-        for sku, qty in merged.items():
-            subtotal += found[sku]["price_kopecks"] * qty
+        for item in items:
+            products[item.sku].ensure_available(item.quantity)
 
-        discount = 0
-        code = None
+        promotion = None
+        promo_already_used = False
         if body.promo_code:
-            code = body.promo_code.strip().upper()
+            code = normalize_code(body.promo_code)
             promo = (
                 (await conn.execute(text("SELECT * FROM promo_codes WHERE code = :code"), {"code": code}))
                 .mappings()
                 .first()
             )
             if promo is None:
-                return problem(422, "promo-not-found", "Promo code not found", code)
-            if promo["valid_until"] <= datetime.now(UTC):
-                return problem(422, "promo-expired", "Promo code expired", code)
-            if subtotal < promo["min_subtotal_kopecks"]:
-                return problem(
-                    422,
-                    "promo-min-subtotal",
-                    "Order is too small for this promo code",
-                    f"minimum {promo['min_subtotal_kopecks']} kopecks",
-                )
-            used = (
+                raise PromoNotFoundError(code=code)
+
+            promo_already_used = (
                 await conn.execute(
                     text("SELECT 1 FROM promo_redemptions WHERE code = :code AND customer_id = :customer_id"),
                     {"code": code, "customer_id": body.customer_id},
                 )
-            ).first()
-            if used:
-                return problem(409, "promo-already-used", "Promo code already used by this customer", code)
-            if promo["used_count"] >= promo["max_uses"]:
-                return problem(409, "promo-exhausted", "Promo code usage limit reached", code)
-            discount = subtotal * promo["percent_off"] // 100
-            if discount > promo["max_discount_kopecks"]:
-                discount = promo["max_discount_kopecks"]
+            ).first() is not None
+            promotion = _promotion_from_row(promo)
 
-        # бесплатная доставка от 3000 ₽ после скидки
-        delivery_fee = 29900 if subtotal - discount < 300000 else 0
-        total = subtotal - discount + delivery_fee
+        lines = [
+            OrderLine(
+                sku=item.sku,
+                unit_price=products[item.sku].price,
+                quantity=item.quantity,
+            )
+            for item in items
+        ]
+        order = Order.place(
+            order_id=uuid.uuid4(),
+            customer_id=body.customer_id,
+            email=body.email,
+            lines=lines,
+            promotion=promotion,
+            promo_already_used=promo_already_used,
+            now=now,
+        )
 
-        for sku, qty in merged.items():
+        for line in order.lines:
             await conn.execute(
                 text("UPDATE products SET stock = :stock WHERE sku = :sku"),
-                {"stock": found[sku]["stock"] - qty, "sku": sku},
+                {"stock": products[line.sku].stock - line.quantity, "sku": line.sku},
             )
 
-        order_id = uuid.uuid4()
         await conn.execute(
             text(
                 "INSERT INTO orders (id, customer_id, email, status, subtotal_kopecks, discount_kopecks, "
                 "delivery_fee_kopecks, total_kopecks, promo_code, created_at) "
-                "VALUES (:id, :customer_id, :email, 'created', :subtotal, :discount, :delivery_fee, :total, "
+                "VALUES (:id, :customer_id, :email, :status, :subtotal, :discount, :delivery_fee, :total, "
                 ":promo_code, :created_at)"
             ),
             {
-                "id": order_id,
-                "customer_id": body.customer_id,
-                "email": body.email,
-                "subtotal": subtotal,
-                "discount": discount,
-                "delivery_fee": delivery_fee,
-                "total": total,
-                "promo_code": code,
-                "created_at": datetime.now(UTC),
+                "id": order.id,
+                "customer_id": order.customer_id,
+                "email": order.email,
+                "status": order.status,
+                "subtotal": order.pricing.subtotal.kopecks,
+                "discount": order.pricing.discount.kopecks,
+                "delivery_fee": order.pricing.delivery_fee.kopecks,
+                "total": order.pricing.total.kopecks,
+                "promo_code": order.promo_code,
+                "created_at": order.created_at,
             },
         )
-        for line_no, (sku, qty) in enumerate(merged.items(), start=1):
+        for line_no, line_item in enumerate(order.lines, start=1):
             await conn.execute(
                 text(
                     "INSERT INTO order_lines (order_id, line_no, sku, quantity, unit_price_kopecks) "
                     "VALUES (:order_id, :line_no, :sku, :quantity, :price)"
                 ),
                 {
-                    "order_id": order_id,
+                    "order_id": order.id,
                     "line_no": line_no,
-                    "sku": sku,
-                    "quantity": qty,
-                    "price": found[sku]["price_kopecks"],
+                    "sku": line_item.sku,
+                    "quantity": line_item.quantity,
+                    "price": line_item.unit_price.kopecks,
                 },
             )
-        if code:
+
+        if order.promo_code:
             await conn.execute(
-                text("UPDATE promo_codes SET used_count = used_count + 1 WHERE code = :code"), {"code": code}
+                text("UPDATE promo_codes SET used_count = used_count + 1 WHERE code = :code"),
+                {"code": order.promo_code},
             )
             await conn.execute(
                 text(
                     "INSERT INTO promo_redemptions (code, customer_id, order_id) "
                     "VALUES (:code, :customer_id, :order_id)"
                 ),
-                {"code": code, "customer_id": body.customer_id, "order_id": order_id},
+                {"code": order.promo_code, "customer_id": order.customer_id, "order_id": order.id},
             )
 
         # письмо клиенту
         response = await notifier.post(
             "/v1/notifications",
-            json={"template": "order_created", "email": body.email, "order_id": str(order_id), "total_kopecks": total},
+            json={
+                "template": "order_created",
+                "email": order.email,
+                "order_id": str(order.id),
+                "total_kopecks": order.pricing.total.kopecks,
+            },
         )
         response.raise_for_status()
 
-        order = await _load_order(conn, order_id)
+        order_data = await _load_order(conn, order.id)
 
-    return JSONResponse(order, status_code=201, headers={"Location": f"/v1/orders/{order_id}"})
+    return JSONResponse(order_data, status_code=201, headers={"Location": f"/v1/orders/{order.id}"})
 
 
 @router.get("/v1/orders/{order_id}")
@@ -313,41 +348,44 @@ async def get_order(request: Request, order_id: uuid.UUID) -> JSONResponse:
 async def cancel_order(request: Request, order_id: uuid.UUID) -> JSONResponse:
     engine: AsyncEngine = request.app.state.engine
     async with engine.begin() as conn:
-        order = (await conn.execute(text("SELECT * FROM orders WHERE id = :id"), {"id": order_id})).mappings().first()
-        if order is None:
+        order_row = (
+            (await conn.execute(text("SELECT * FROM orders WHERE id = :id"), {"id": order_id})).mappings().first()
+        )
+        if order_row is None:
             return problem(404, "order-not-found", "Order not found", str(order_id))
-        if order["status"] != "created":
-            return problem(409, "order-not-cancellable", "Order cannot be cancelled", "Order is already cancelled")
-        if datetime.now(UTC) - order["created_at"] > timedelta(minutes=30):
-            return problem(
-                409,
-                "order-not-cancellable",
-                "Order cannot be cancelled",
-                "Cancellation window of 30 minutes has passed",
-            )
 
-        lines = (
-            (await conn.execute(text("SELECT sku, quantity FROM order_lines WHERE order_id = :id"), {"id": order_id}))
+        order_line_rows = (
+            (
+                await conn.execute(
+                    text("SELECT sku, quantity, unit_price_kopecks FROM order_lines WHERE order_id = :id"),
+                    {"id": order_id},
+                )
+            )
             .mappings()
             .all()
         )
-        for line in lines:
+        order = _order_from_row(order_row=order_row, order_line_rows=order_line_rows)
+        order.cancel(now=datetime.now(UTC))
+
+        for line in order.lines:
             await conn.execute(
                 text("UPDATE products SET stock = stock + :quantity WHERE sku = :sku"),
-                {"quantity": line["quantity"], "sku": line["sku"]},
+                {"quantity": line.quantity, "sku": line.sku},
             )
-        if order["promo_code"]:
+
+        if order.promo_code:
             await conn.execute(
                 text("UPDATE promo_codes SET used_count = used_count - 1 WHERE code = :code"),
-                {"code": order["promo_code"]},
+                {"code": order.promo_code},
             )
             await conn.execute(
                 text("DELETE FROM promo_redemptions WHERE code = :code AND customer_id = :customer_id"),
-                {"code": order["promo_code"], "customer_id": order["customer_id"]},
+                {"code": order.promo_code, "customer_id": order.customer_id},
             )
+
         await conn.execute(
-            text("UPDATE orders SET status = 'cancelled', cancelled_at = :now WHERE id = :id"),
-            {"now": datetime.now(UTC), "id": order_id},
+            text("UPDATE orders SET status = :status, cancelled_at = :cancelled_at WHERE id = :id"),
+            {"status": order.status, "cancelled_at": order.cancelled_at, "id": order_id},
         )
         result = await _load_order(conn, order_id)
 
