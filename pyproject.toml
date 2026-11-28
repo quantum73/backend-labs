@@ -91,3 +91,13 @@ xfail_strict = true
 filterwarnings = ["error"]   # DeprecationWarning из зависимостей видны сразу, а не после апгрейда
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.importlinter]
+root_packages = ["checkout_app"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Домен checkout не зависит от фреймворков и инфраструктуры"
+type = "forbidden"
+source_modules = ["checkout_app.domain"]
+forbidden_modules = ["fastapi", "starlette", "pydantic", "sqlalchemy", "httpx", "structlog", "labkit"]
