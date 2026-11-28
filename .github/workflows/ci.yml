@@ -51,7 +51,7 @@ jobs:
           if git cat-file -e origin/${{ github.base_ref }}:labs/03-orders/openapi.json 2>/dev/null; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: oasdiff/oasdiff-action/breaking@9e56cf8b3aff7edb326d5767d3d23f96127e20c3  # v0.1.21
+      - uses: oasdiff/oasdiff-action/breaking@14ca7009a63c417dfe27b7c44359c4bcccaf8eee  # v0.2.1
         if: steps.base.outputs.exists == 'true'
         with:
           base: origin/${{ github.base_ref }}:labs/03-orders/openapi.json
