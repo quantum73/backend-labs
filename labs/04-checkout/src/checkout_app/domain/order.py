@@ -21,7 +21,7 @@ class CartItem:
     quantity: int
 
 
-def merge_cart(items: list[CartItem]) -> list[CartItem]:
+def merge_cart(items: Sequence[CartItem]) -> list[CartItem]:
     merged: dict[str, int] = defaultdict(int)
     for item in items:
         merged[item.sku] += item.quantity
