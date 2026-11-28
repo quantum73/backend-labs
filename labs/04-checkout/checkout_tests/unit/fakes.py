@@ -4,6 +4,7 @@ import itertools
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from types import TracebackType
 from typing import TYPE_CHECKING, Self
 from uuid import UUID
 
@@ -118,7 +119,12 @@ class FakeUnitOfWork:
         self._working = copy.deepcopy(self.shared)
         return self
 
-    async def __aexit__(self, *exc_info: object) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         self._working = None
 
     async def commit(self) -> None:
@@ -173,7 +179,6 @@ def sequential_ids() -> Callable[[], UUID]:
 
 
 if TYPE_CHECKING:
-    # mypy проверяет, что фейки подходят к портам (uv run mypy labs/04-checkout/checkout_tests/unit/fakes.py)
     _uow: UnitOfWork = FakeUnitOfWork(InMemoryStorage())
     _clock: Clock = FakeClock(datetime.min.replace(tzinfo=UTC))
     _notifier: Notifier = FakeRecordingNotifier(InMemoryStorage())
