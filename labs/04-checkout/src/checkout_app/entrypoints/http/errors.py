@@ -1,11 +1,13 @@
 from dataclasses import dataclass
 from typing import Any
 
+import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from checkout_app.application.errors import ApplicationError, OrderNotFoundError
+from checkout_app.application.ports import StoredDataError
 from checkout_app.domain.errors import (
     DomainError,
     InsufficientStockError,
@@ -21,6 +23,8 @@ from checkout_app.domain.errors import (
 
 TYPE_BASE = "https://errors.checkout.example/"
 VALIDATION_ERROR_SLUG, VALIDATION_ERROR_TITLE = "validation-error", "Request validation failed"
+
+logger = structlog.get_logger()
 
 
 def problem(status: int, slug: str, title: str, detail: str | None = None, **extensions: Any) -> JSONResponse:
@@ -57,6 +61,12 @@ async def _problem_handler(_: Request, exc: Exception) -> JSONResponse:
     return problem(spec.status, spec.slug, spec.title, str(exc))
 
 
+async def _stored_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StoredDataError)  # noqa: S101
+    logger.error("stored_data_error", table=exc.table, key=exc.key, field=exc.field, value=exc.value)
+    return problem(500, "internal-error", "Internal server error")
+
+
 async def _validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
     """
     RequestValidationError:
@@ -72,4 +82,5 @@ async def _validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(DomainError, _problem_handler)
     app.add_exception_handler(ApplicationError, _problem_handler)
+    app.add_exception_handler(StoredDataError, _stored_error_handler)
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
