@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from checkout_app.application.errors import ApplicationError, OrderNotFoundError
 from checkout_app.domain.errors import (
     DomainError,
     InsufficientStockError,
@@ -36,7 +37,7 @@ class ProblemSpec:
     title: str
 
 
-DOMAIN_PROBLEMS: dict[type[DomainError], ProblemSpec] = {
+PROBLEMS: dict[type[Exception], ProblemSpec] = {
     QuantityLimitExceededError: ProblemSpec(422, "quantity-limit", "Too many units of one product"),
     InsufficientStockError: ProblemSpec(409, "insufficient-stock", "Not enough stock"),
     PromoExpiredError: ProblemSpec(422, "promo-expired", "Promo code expired"),
@@ -46,12 +47,13 @@ DOMAIN_PROBLEMS: dict[type[DomainError], ProblemSpec] = {
     OrderNotCancellableError: ProblemSpec(409, "order-not-cancellable", "Order cannot be cancelled"),
     UnknownProductError: ProblemSpec(422, "unknown-sku", "Unknown product"),
     PromoNotFoundError: ProblemSpec(422, "promo-not-found", "Promo code not found"),
+    OrderNotFoundError: ProblemSpec(404, "order-not-found", "Order not found"),
 }
 
 
-async def _domain_error_handler(_: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, DomainError)  # noqa: S101
-    spec = DOMAIN_PROBLEMS[type(exc)]
+async def _problem_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, (DomainError, ApplicationError))  # noqa: S101
+    spec = PROBLEMS[type(exc)]
     return problem(spec.status, spec.slug, spec.title, str(exc))
 
 
@@ -68,5 +70,6 @@ async def _validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
 
 
 def install_error_handlers(app: FastAPI) -> None:
-    app.add_exception_handler(DomainError, _domain_error_handler)
+    app.add_exception_handler(DomainError, _problem_handler)
+    app.add_exception_handler(ApplicationError, _problem_handler)
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
