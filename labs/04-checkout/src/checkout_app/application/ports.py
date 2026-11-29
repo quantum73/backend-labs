@@ -13,6 +13,14 @@ class NotificationError(Exception):
     """Любой сбой отправки уведомления: сеть, таймаут, ответ не 2xx."""
 
 
+class StoredDataError(Exception):
+    """Строка хранилища нарушает инвариант домена: это битые данные, а не ошибка клиента."""
+
+    def __init__(self, *, table: str, key: object, field: str, value: object) -> None:
+        super().__init__(f"{table}[{key}].{field} = {value!r} violates a domain invariant")
+        self.table, self.key, self.field, self.value = table, key, field, value
+
+
 class ProductRepository(Protocol):
     async def get_many(self, skus: Collection[str]) -> dict[str, Product]:
         """Неизвестных SKU в словаре нет: решение об ошибке принимает сценарий."""
