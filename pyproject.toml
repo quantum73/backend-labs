@@ -107,3 +107,13 @@ name = "Сценарии checkout не знают про HTTP и БД"
 type = "forbidden"
 source_modules = ["checkout_app.application"]
 forbidden_modules = ["fastapi", "starlette", "pydantic", "sqlalchemy", "httpx"]
+
+[[tool.importlinter.contracts]]
+name = "Слои checkout: точка сборки → вход/адаптеры → приложение → домен"
+type = "layers"
+layers = [
+    "checkout_app.main",
+    "checkout_app.entrypoints | checkout_app.adapters",
+    "checkout_app.application",
+    "checkout_app.domain",
+]
