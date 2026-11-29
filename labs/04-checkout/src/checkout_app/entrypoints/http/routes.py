@@ -19,7 +19,7 @@ class Handlers:
     get: GetOrderHandler
 
 
-def get_handlers(request: Request) -> Handlers:
+async def get_handlers(request: Request) -> Handlers:
     handlers = request.app.state.handlers
     assert isinstance(handlers, Handlers)  # noqa: S101
     return handlers
