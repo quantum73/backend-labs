@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from checkout_app.adapters.sql.tables import order_lines, orders, products, promo_codes, promo_redemptions
 from checkout_app.application.ports import StoredDataError
 from checkout_app.domain.catalog import Product
+from checkout_app.domain.errors import InsufficientStockError
 from checkout_app.domain.money import Money, Percent
 from checkout_app.domain.order import CartItem, Order, OrderLine, OrderStatus
 from checkout_app.domain.pricing import Pricing
@@ -87,16 +88,20 @@ class SqlProductRepository:
         return {row["sku"]: product_from_row(row) for row in rows}
 
     async def reserve(self, items: Sequence[CartItem]) -> None:
-        products_data = await self.get_many([item.sku for item in items])
-        for item in items:
-            products_data[item.sku].ensure_available(item.quantity)
-
-        for item in items:
-            new_stock = products_data[item.sku].stock - item.quantity
-            await self.conn.execute(update(products).where(products.c.sku == item.sku).values(stock=new_stock))
+        async with self.conn.begin_nested():
+            for item in sorted(items, key=lambda i: i.sku):
+                stmt = (
+                    update(products)
+                    .where(products.c.sku == item.sku, products.c.stock >= item.quantity)
+                    .values(stock=products.c.stock - item.quantity)
+                )
+                result = await self.conn.execute(stmt)
+                if result.rowcount != 1:
+                    available = await self.conn.scalar(select(products.c.stock).where(products.c.sku == item.sku))
+                    raise InsufficientStockError(sku=item.sku, requested=item.quantity, available=available or 0)
 
     async def release(self, items: Sequence[CartItem]) -> None:
-        for item in items:
+        for item in sorted(items, key=lambda i: i.sku):
             stmt = update(products).where(products.c.sku == item.sku).values(stock=products.c.stock + item.quantity)
             await self.conn.execute(stmt)
 

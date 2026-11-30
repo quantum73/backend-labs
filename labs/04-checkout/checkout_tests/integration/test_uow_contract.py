@@ -1,18 +1,20 @@
+import itertools
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from checkout_app.adapters.sql.tables import products
 from checkout_app.adapters.sql.uow import SqlUnitOfWork
 from checkout_app.application.ports import UnitOfWork
 from checkout_app.domain.catalog import Product
 from checkout_app.domain.errors import InsufficientStockError
 from checkout_app.domain.money import Money
 from checkout_app.domain.order import CartItem, OrderStatus
-from checkout_tests.acceptance.helpers import Seed
 from checkout_tests.integration.helpers import CREATED_AT, make_order
 from checkout_tests.unit.fakes import FakeUnitOfWork, InMemoryStorage
 
@@ -25,28 +27,31 @@ class Backend:
 
 @pytest.fixture(params=["fake", "sql"])
 def backend(request: pytest.FixtureRequest) -> Backend:
+    prefix, counter = uuid.uuid4().hex[:8].upper(), itertools.count(1)
+
+    def next_sku() -> str:
+        return f"SKU-{prefix}-{next(counter):03d}"
+
     if request.param == "fake":
         storage = InMemoryStorage()
 
-        async def _add_product(price: int, stock: int) -> str:
-            sku = f"SKU-{uuid.uuid4().hex[:12].upper()}"
+        async def add_fake_product(price: int, stock: int) -> str:
+            sku = next_sku()
             storage.products[sku] = Product(sku, Money(price), stock)
             return sku
 
-        return Backend(
-            uow=lambda: FakeUnitOfWork(storage),
-            add_product=_add_product,
-        )
+        return Backend(uow=lambda: FakeUnitOfWork(storage), add_product=add_fake_product)
 
-    seed: Seed = request.getfixturevalue("seed")
+    request.getfixturevalue("client")  # схему создаёт lifespan приложения
     db: AsyncEngine = request.getfixturevalue("db")
-    return Backend(
-        uow=lambda: SqlUnitOfWork(db),
-        add_product=lambda price, stock: seed.product(
-            price_kopecks=price,
-            stock=stock,
-        ),
-    )
+
+    async def add_sql_product(price: int, stock: int) -> str:
+        sku = next_sku()
+        async with db.begin() as conn:
+            await conn.execute(insert(products).values(sku=sku, name="Товар", price_kopecks=price, stock=stock))
+        return sku
+
+    return Backend(uow=lambda: SqlUnitOfWork(db), add_product=add_sql_product)
 
 
 @pytest.mark.asyncio
@@ -62,8 +67,24 @@ async def test_reserve_is_all_or_nothing(backend: Backend) -> None:
     async with backend.uow() as uow:
         stock = {sku: p.stock for sku, p in (await uow.products.get_many([product_a, product_b])).items()}
 
+    assert (err.value.requested, err.value.available) == (2, 1)
     assert err.value.sku == product_b
     assert stock == {product_a: 5, product_b: 1}
+
+
+@pytest.mark.asyncio
+async def test_reserve_down_to_zero_is_allowed(backend: Backend) -> None:
+    product_a = await backend.add_product(100_000, 3)
+    product_b = await backend.add_product(100_000, 1)
+
+    async with backend.uow() as uow:
+        await uow.products.reserve([CartItem(product_a, 3)])
+        await uow.commit()
+
+    async with backend.uow() as uow:
+        stock = {sku: p.stock for sku, p in (await uow.products.get_many([product_a, product_b])).items()}
+
+    assert stock == {product_a: 0, product_b: 1}
 
 
 @pytest.mark.asyncio
