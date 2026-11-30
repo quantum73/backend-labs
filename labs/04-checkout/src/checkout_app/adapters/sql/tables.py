@@ -57,6 +57,7 @@ orders = Table(
     Column("promo_code", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("cancelled_at", DateTime(timezone=True), nullable=True),
+    Column("version", Integer, nullable=False, server_default="0"),
 )
 
 order_lines = Table(

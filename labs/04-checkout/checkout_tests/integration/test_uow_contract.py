@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from checkout_app.adapters.sql.tables import products
 from checkout_app.adapters.sql.uow import SqlUnitOfWork
-from checkout_app.application.ports import UnitOfWork
+from checkout_app.application.ports import ConcurrencyConflictError, UnitOfWork
 from checkout_app.domain.catalog import Product
 from checkout_app.domain.errors import InsufficientStockError
 from checkout_app.domain.money import Money
@@ -54,7 +54,9 @@ def backend(request: pytest.FixtureRequest) -> Backend:
     return Backend(uow=lambda: SqlUnitOfWork(db), add_product=add_sql_product)
 
 
-@pytest.mark.asyncio
+pytestmark = pytest.mark.asyncio
+
+
 async def test_reserve_is_all_or_nothing(backend: Backend) -> None:
     product_a = await backend.add_product(100_000, 5)
     product_b = await backend.add_product(100_000, 1)
@@ -72,7 +74,6 @@ async def test_reserve_is_all_or_nothing(backend: Backend) -> None:
     assert stock == {product_a: 5, product_b: 1}
 
 
-@pytest.mark.asyncio
 async def test_reserve_down_to_zero_is_allowed(backend: Backend) -> None:
     product_a = await backend.add_product(100_000, 3)
     product_b = await backend.add_product(100_000, 1)
@@ -87,7 +88,6 @@ async def test_reserve_down_to_zero_is_allowed(backend: Backend) -> None:
     assert stock == {product_a: 0, product_b: 1}
 
 
-@pytest.mark.asyncio
 async def test_without_commit_order_is_not_saved(backend: Backend) -> None:
     order = make_order(["SKU001", "SKU002"])
 
@@ -98,7 +98,6 @@ async def test_without_commit_order_is_not_saved(backend: Backend) -> None:
         assert await uow.orders.get(order.id) is None
 
 
-@pytest.mark.asyncio
 async def test_added_order_reads_back_the_same(backend: Backend) -> None:
     order = make_order(["SKU001", "SKU002"])
 
@@ -122,7 +121,6 @@ async def test_added_order_reads_back_the_same(backend: Backend) -> None:
     assert loaded.lines == order.lines
 
 
-@pytest.mark.asyncio
 async def test_save_persists_cancellation(backend: Backend) -> None:
     order = make_order(["SKU001", "SKU002"])
 
@@ -147,7 +145,6 @@ async def test_save_persists_cancellation(backend: Backend) -> None:
     assert loaded.cancelled_at == cancelled_at
 
 
-@pytest.mark.asyncio
 async def test_changes_without_save_are_not_persisted(backend: Backend) -> None:
     # Контракт get: объект не общий с хранилищем, изменения попадают туда только через save
     order = make_order(["SKU001"])
@@ -167,3 +164,51 @@ async def test_changes_without_save_are_not_persisted(backend: Backend) -> None:
 
     assert reloaded is not None
     assert reloaded.status == OrderStatus.CREATED
+
+
+async def test_save_with_stale_version_conflicts(backend: Backend) -> None:
+    order = make_order(["SKU001"])
+    async with backend.uow() as uow:
+        await uow.orders.add(order)
+        await uow.commit()
+
+    async with backend.uow() as first:
+        order_snapshot = await first.orders.get(order.id)  # снапшот до конкурента
+        assert order_snapshot is not None
+
+        async with backend.uow() as second:  # конкурент успевает раньше
+            fresh = await second.orders.get(order.id)
+            assert fresh is not None
+
+            fresh.cancel(now=CREATED_AT + timedelta(minutes=1))
+            await second.orders.save(fresh)
+            await second.commit()
+
+        order_snapshot.cancel(now=CREATED_AT + timedelta(minutes=2))
+        with pytest.raises(ConcurrencyConflictError):
+            await first.orders.save(order_snapshot)
+
+
+async def test_save_increments_version(backend: Backend) -> None:
+    order = make_order(["SKU001"])
+    async with backend.uow() as uow:
+        await uow.orders.add(order)
+        await uow.commit()
+
+    async with backend.uow() as uow:
+        first = await uow.orders.get(order.id)
+        assert first is not None
+        assert first.version == 0
+
+        first.cancel(now=CREATED_AT + timedelta(minutes=1))
+        await uow.orders.save(first)
+        assert first.version == 0
+
+        await uow.commit()
+
+    async with backend.uow() as uow:
+        second = await uow.orders.get(order.id)
+
+    assert second is not None
+    assert second.version == 1
+    assert second.status == OrderStatus.CANCELLED

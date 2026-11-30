@@ -6,7 +6,7 @@ from sqlalchemy import RowMapping, delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from checkout_app.adapters.sql.tables import order_lines, orders, products, promo_codes, promo_redemptions
-from checkout_app.application.ports import StoredDataError
+from checkout_app.application.ports import ConcurrencyConflictError, StoredDataError
 from checkout_app.domain.catalog import Product
 from checkout_app.domain.errors import InsufficientStockError
 from checkout_app.domain.money import Money, Percent
@@ -75,6 +75,7 @@ def order_from_row(order_row: RowMapping, order_line_rows: Sequence[RowMapping])
         status=OrderStatus(order_row["status"]),
         created_at=order_row["created_at"],
         cancelled_at=order_row["cancelled_at"],
+        version=order_row["version"],
     )
 
 
@@ -163,6 +164,7 @@ class SqlOrderRepository:
             total_kopecks=order.pricing.total.kopecks,
             promo_code=order.promo_code,
             created_at=order.created_at,
+            version=order.version,
         )
         await self.conn.execute(stmt)
 
@@ -189,6 +191,9 @@ class SqlOrderRepository:
 
     async def save(self, order: Order) -> None:
         stmt = (
-            update(orders).where(orders.c.id == order.id).values(status=order.status, cancelled_at=order.cancelled_at)
+            update(orders)
+            .where(orders.c.id == order.id, orders.c.version == order.version)
+            .values(status=order.status, cancelled_at=order.cancelled_at, version=order.version + 1)
         )
-        await self.conn.execute(stmt)
+        if (await self.conn.execute(stmt)).rowcount != 1:
+            raise ConcurrencyConflictError(order_id=order.id)

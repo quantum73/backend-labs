@@ -8,7 +8,7 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Self
 from uuid import UUID
 
-from checkout_app.application.ports import Clock, NotificationError, Notifier, UnitOfWork
+from checkout_app.application.ports import Clock, ConcurrencyConflictError, NotificationError, Notifier, UnitOfWork
 from checkout_app.domain.catalog import Product
 from checkout_app.domain.order import CartItem, Order, OrderPlaced
 from checkout_app.domain.promotion import Promotion
@@ -75,19 +75,23 @@ class FakePromotionRepository:
 
 @dataclass
 class FakeOrderRepository:
-    storage: InMemoryStorage
-
-    def _save_order(self, order: Order) -> None:
-        self.storage.orders[order.id] = copy.deepcopy(order)
+    shared: InMemoryStorage
+    working: InMemoryStorage
 
     async def add(self, order: Order) -> None:
-        self._save_order(order)
+        self.working.orders[order.id] = copy.deepcopy(order)
 
     async def save(self, order: Order) -> None:
-        self._save_order(order)
+        current = self.shared.orders.get(order.id) or self.working.orders[order.id]
+        if current.version != order.version:
+            raise ConcurrencyConflictError(order_id=order.id)
+
+        stored = copy.deepcopy(order)
+        stored.version += 1
+        self.working.orders[order.id] = stored
 
     async def get(self, order_id: UUID) -> Order | None:
-        order = self.storage.orders.get(order_id)
+        order = self.working.orders.get(order_id)
         if order is not None:
             return copy.deepcopy(order)
         return None
@@ -108,7 +112,7 @@ class FakeUnitOfWork:
 
     @property
     def orders(self) -> FakeOrderRepository:
-        return FakeOrderRepository(self._transaction())
+        return FakeOrderRepository(shared=self.shared, working=self._transaction())
 
     def _transaction(self) -> InMemoryStorage:
         if self._working is None:

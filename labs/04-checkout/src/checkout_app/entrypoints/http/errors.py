@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from checkout_app.application.errors import ApplicationError, OrderNotFoundError
-from checkout_app.application.ports import StoredDataError
+from checkout_app.application.ports import ConcurrencyConflictError, StoredDataError
 from checkout_app.domain.errors import (
     DomainError,
     InsufficientStockError,
@@ -52,6 +52,7 @@ PROBLEMS: dict[type[Exception], ProblemSpec] = {
     UnknownProductError: ProblemSpec(422, "unknown-sku", "Unknown product"),
     PromoNotFoundError: ProblemSpec(422, "promo-not-found", "Promo code not found"),
     OrderNotFoundError: ProblemSpec(404, "order-not-found", "Order not found"),
+    ConcurrencyConflictError: ProblemSpec(409, "concurrent-modification", "Order was modified concurrently"),
 }
 
 

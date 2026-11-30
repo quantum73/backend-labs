@@ -4,6 +4,7 @@ from collections.abc import Collection, Sequence
 from types import TracebackType
 from typing import Protocol, Self
 
+from checkout_app.application.errors import ApplicationError
 from checkout_app.domain.catalog import Product
 from checkout_app.domain.order import CartItem, Order, OrderPlaced
 from checkout_app.domain.promotion import Promotion
@@ -19,6 +20,12 @@ class StoredDataError(Exception):
     def __init__(self, *, table: str, key: object, field: str, value: object) -> None:
         super().__init__(f"{table}[{key}].{field} = {value!r} violates a domain invariant")
         self.table, self.key, self.field, self.value = table, key, field, value
+
+
+class ConcurrencyConflictError(ApplicationError):
+    def __init__(self, *, order_id: uuid.UUID) -> None:
+        super().__init__(str(order_id))
+        self.order_id = order_id
 
 
 class ProductRepository(Protocol):
@@ -48,7 +55,8 @@ class OrderRepository(Protocol):
     async def get(self, order_id: uuid.UUID) -> Order | None:
         """Каждый вызов возвращает новый объект: изменения видны хранилищу только после save и commit."""
 
-    async def save(self, order: Order) -> None: ...
+    async def save(self, order: Order) -> None:
+        """Если заказ изменён с момента чтения - ConcurrencyConflictError"""
 
 
 class UnitOfWork(Protocol):

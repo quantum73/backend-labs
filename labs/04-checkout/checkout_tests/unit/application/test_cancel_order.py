@@ -1,13 +1,18 @@
 import copy
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import timedelta
+from typing import Self
 from uuid import UUID
 
 import pytest
 
+from checkout_app.application.cancel_order import CancelOrder, CancelOrderHandler
 from checkout_app.application.errors import OrderNotFoundError
 from checkout_app.domain.errors import OrderNotCancellableError
 from checkout_app.domain.order import OrderStatus
 from checkout_tests.unit.application.helpers import PROMO, SKU_A, SKU_B, World
+from checkout_tests.unit.fakes import FakeUnitOfWork
 
 pytestmark = pytest.mark.asyncio
 
@@ -94,3 +99,38 @@ async def test_get_unknown_order() -> None:
         await world.get(order_id)
 
     assert err.value.order_id == order_id
+
+
+@dataclass
+class RacedUnitOfWork(FakeUnitOfWork):
+    competitor: Callable[[], Awaitable[object]] | None = None
+
+    async def __aenter__(self) -> Self:
+        await super().__aenter__()  # снимок взят
+        if self.competitor is not None:
+            await self.competitor()  # конкурент коммитит в общее хранилище
+        return self
+
+
+async def test_cancel_lost_race_is_retried_and_reports_already_cancelled() -> None:
+    world = World()
+    order = await world.place([(SKU_A, 2)], promo_code=PROMO)
+    raced = False
+
+    def uow_factory() -> FakeUnitOfWork:
+        # Первая попытка берёт снимок, и сразу после этого конкурент успевает отменить заказ
+        nonlocal raced
+        if raced:
+            return world.uow()
+
+        raced = True
+        return RacedUnitOfWork(world.storage, competitor=lambda: world.cancel(order.id))
+
+    handler = CancelOrderHandler(uow_factory=uow_factory, clock=world.clock)
+
+    with pytest.raises(OrderNotCancellableError, match="already cancelled"):
+        await handler(CancelOrder(order_id=order.id))
+
+    assert world.storage.orders[order.id].status == OrderStatus.CANCELLED
+    assert world.storage.products[SKU_A].stock == 5
+    assert world.storage.promotions[PROMO].used_count == 0
