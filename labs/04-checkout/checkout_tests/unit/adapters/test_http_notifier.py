@@ -1,5 +1,7 @@
+import asyncio
 import json
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Coroutine
 from uuid import UUID
 
 import httpx
@@ -11,14 +13,22 @@ from checkout_app.domain.money import Money
 from checkout_app.domain.order import OrderPlaced
 
 EVENT = OrderPlaced(order_id=UUID(int=1_000), email="buyer@example.com", total=Money(200_000))
+NOTIFIER_TIMEOUT_S = 1.0
+
+SyncTransportHandlerType = Callable[[httpx.Request], httpx.Response]
+AsyncTransportHandlerType = Callable[[httpx.Request], Coroutine[None, None, httpx.Response]]
 
 pytestmark = pytest.mark.asyncio
 
 
-async def _send(handler: Callable[[httpx.Request], httpx.Response]) -> None:
+async def _send(
+    handler: SyncTransportHandlerType | AsyncTransportHandlerType,
+    *,
+    notifier_timeout_s: float = NOTIFIER_TIMEOUT_S,
+) -> None:
     transport = httpx.MockTransport(handler)
     async with httpx.AsyncClient(transport=transport, base_url="http://notifier.test") as client:
-        await HttpNotifier(client).order_placed(EVENT)
+        await HttpNotifier(client, timeout_s=notifier_timeout_s).order_placed(EVENT)
 
 
 async def test_notifier_sends_legacy_request():
@@ -56,3 +66,16 @@ async def test_notifier__connection_error():
         await _send(handler)
 
     assert isinstance(err.value.__cause__, httpx.ConnectError)
+
+
+async def test_notifier__overall_deadline():
+    async def handler(_: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(30)
+        return httpx.Response(202)
+
+    started = time.perf_counter()
+    with pytest.raises(NotificationError) as err:
+        await _send(handler, notifier_timeout_s=0.05)
+
+    assert isinstance(err.value.__cause__, TimeoutError)  # asyncio.timeout бросает встроенный TimeoutError, не httpx
+    assert time.perf_counter() - started < 1

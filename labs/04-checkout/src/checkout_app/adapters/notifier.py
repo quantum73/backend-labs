@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -10,6 +11,7 @@ from checkout_app.domain.order import OrderPlaced
 @dataclass
 class HttpNotifier:
     client: httpx.AsyncClient
+    timeout_s: float
 
     async def order_placed(self, event: OrderPlaced) -> None:
         payload = {
@@ -19,13 +21,14 @@ class HttpNotifier:
             "total_kopecks": event.total.kopecks,
         }
         try:
-            response = await self.client.post("/v1/notifications", json=payload)
-            response.raise_for_status()
-        except httpx.HTTPError as exc:
+            async with asyncio.timeout(self.timeout_s):
+                response = await self.client.post("/v1/notifications", json=payload)
+                response.raise_for_status()
+        except (httpx.HTTPError, TimeoutError) as exc:
             raise NotificationError(f"order {event.order_id}: {exc!r}") from exc
 
 
 if TYPE_CHECKING:
 
-    def _conforms_to_port(client: httpx.AsyncClient) -> Notifier:
-        return HttpNotifier(client)
+    def _conforms_to_port(client: httpx.AsyncClient, timeout_s: float) -> Notifier:
+        return HttpNotifier(client, timeout_s)

@@ -44,7 +44,10 @@ def create_app(
         handlers = Handlers(
             place=PlaceOrderHandler(
                 uow_factory=uow_factory,
-                notifier=HttpNotifier(client),
+                notifier=HttpNotifier(
+                    client=client,
+                    timeout_s=settings.notifier_timeout_s,
+                ),
                 clock=clock,
                 new_id=uuid.uuid4,
             ),

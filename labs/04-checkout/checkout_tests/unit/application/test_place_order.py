@@ -2,8 +2,8 @@ import copy
 from uuid import UUID
 
 import pytest
+from structlog.testing import capture_logs
 
-from checkout_app.application.ports import NotificationError
 from checkout_app.domain.errors import (
     DomainError,
     InsufficientStockError,
@@ -73,8 +73,7 @@ async def test_same_sku_is_merged_into_one_line() -> None:
     assert world.storage.products[SKU_A].stock == 2
 
 
-async def test_notification_is_sent_before_commit__known_bug() -> None:
-    # Текущее поведение, как в test_known_bugs.py - письмо уходит до коммита. В части 4 станет True.
+async def test_notification_is_sent_after_commit() -> None:
     world = World()
 
     order = await world.place([(SKU_A, 1)])
@@ -82,7 +81,7 @@ async def test_notification_is_sent_before_commit__known_bug() -> None:
     assert world.notifier.sent == [
         FakeRecordingNotifierCall(
             event=OrderPlaced(order_id=order.id, email=EMAIL, total=order.pricing.total),
-            order_committed=False,
+            order_committed=True,
         )
     ]
 
@@ -142,14 +141,19 @@ async def test_same_promo_for_another_customer_is_allowed() -> None:
     assert world.storage.redemptions[(PROMO, other.customer_id)] == other.id
 
 
-async def test_notifier_failure_rolls_back_order__current_behavior() -> None:
-    # Текущее поведение - сбой сервиса писем роняет оформление целиком. Чинится в части 4.
+async def test_notifier_failure_keeps_order() -> None:
     world = World()
     world.notifier.fail = True
-    before = copy.deepcopy(world.storage)
 
-    with pytest.raises(NotificationError):
-        await world.place([(SKU_A, 1)], promo_code=PROMO)
+    with capture_logs() as logs:
+        order = await world.place([(SKU_A, 1)], promo_code=PROMO)
 
-    assert world.storage == before
-    assert world.storage.orders == {}
+    assert order.id in world.storage.orders
+    assert world.storage.products[SKU_A].stock == 4
+    assert world.storage.promotions[PROMO].used_count == 1
+    assert world.storage.redemptions[(PROMO, order.customer_id)] == order.id
+
+    [notification_failed_event] = [entry for entry in logs if entry["event"] == "notification_failed"]
+    assert notification_failed_event["order_id"] == str(order.id)
+    assert notification_failed_event["log_level"] == "warning"
+    assert notification_failed_event["exc_info"] is True
