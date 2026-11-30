@@ -117,3 +117,18 @@ layers = [
     "checkout_app.application",
     "checkout_app.domain",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Адаптеры независимы друг от друга"
+type = "independence"
+modules = [
+  "checkout_app.adapters.*",
+  "checkout_app.adapters.notifier",
+  "checkout_app.adapters.clock",
+]
+
+[[tool.importlinter.contracts]]
+name = "Нет циклов между соседними пакетами домена"
+type = "acyclic_siblings"
+ancestors = ["checkout_app.domain"]
+depth = 1

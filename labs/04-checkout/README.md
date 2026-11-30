@@ -41,7 +41,7 @@ flowchart TB
     sql --> domain
 ```
 
-Сплошная стрелка — импорт, пунктирная — реализация порта. Направление зависимостей проверяют три контракта
+Сплошная стрелка — импорт, пунктирная — реализация порта. Направление зависимостей проверяют пять контрактов
 import-linter в корневом `pyproject.toml` (`make lint`, CI):
 
 | Контракт | Что запрещает |
@@ -49,6 +49,8 @@ import-linter в корневом `pyproject.toml` (`make lint`, CI):
 | Домен не зависит от фреймворков и инфраструктуры | `domain` → `fastapi`, `starlette`, `pydantic`, `sqlalchemy`, `httpx`, `structlog`, `labkit` |
 | Сценарии не знают про HTTP и БД | `application` → `fastapi`, `starlette`, `pydantic`, `sqlalchemy`, `httpx` |
 | Слои | `main` → `entrypoints` \| `adapters` → `application` → `domain`; вход и адаптеры не импортируют друг друга |
+| Адаптеры независимы (`independence`) | `adapters.sql`, `adapters.notifier`, `adapters.clock` не импортируют друг друга: связывает их только сценарий через порты |
+| Нет циклов в домене (`acyclic_siblings`) | Циклические зависимости между модулями `domain`: `order` зависит от value objects, а не наоборот |
 
 ## Как запустить
 
