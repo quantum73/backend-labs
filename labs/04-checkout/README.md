@@ -65,7 +65,7 @@ uv run pytest labs/04-checkout -q                           # вместе с SQ
 
 | Каталог | Что проверяет | Нужен PostgreSQL |
 |---|---|---|
-| `checkout_tests/unit/domain` | Правила: деньги, корзина, доставка, промокод, окно отмены | нет |
+| `checkout_tests/unit/domain` | Правила: деньги, корзина, доставка, промокод, окно отмены; инварианты цены на Hypothesis (⭐3) | нет |
 | `checkout_tests/unit/application` | Сценарии на фейках: результат в хранилище, откат, гонка отмены | нет |
 | `checkout_tests/unit/adapters`, `unit/entrypoints` | HTTP-уведомления, таблица ошибок | нет |
 | `checkout_tests/integration` | Контрактные тесты: один набор для фейка и SQL; битые данные в БД | да |
