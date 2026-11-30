@@ -1,5 +1,6 @@
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     Column,
     DateTime,
     ForeignKey,
@@ -19,6 +20,7 @@ products = Table(
     Column("name", Text, nullable=False),
     Column("price_kopecks", BigInteger, nullable=False),
     Column("stock", Integer, nullable=False),
+    CheckConstraint("stock >= 0", name="products_stock_non_negative"),
 )
 
 promo_codes = Table(
