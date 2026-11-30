@@ -4,6 +4,8 @@ members = ["libs/*", "labs/*"]
 [dependency-groups]
 dev = [
     "asgi-lifespan>=2.1.0",
+    "hypothesis>=6.170.27",
+    "import-linter>=2.17",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
@@ -53,9 +55,16 @@ ignore = [
 "**/tests/**" = ["S101", "PLR2004", "ARG", "S311"]   # assert, «магические» числа, фикстуры, random с seed для детерминизма
 "**/scripts/**" = ["T201"]   # print - это результат скрипта
 "labs/02-aggregator/src/aggregator_app/legacy.py" = ["ALL"] # эталон "как было", не линтим
+"**/checkout_tests/**" = ["S101", "PLR2004", "ARG", "S311"]   # тесты лабы 4: пакет не tests (см. lab.md)
 
 [tool.ruff.lint.isort]
-known-first-party = ["labkit", "foundation_app", "aggregator_app", "orders_app"]
+known-first-party = [
+  "labkit",
+  "foundation_app",
+  "aggregator_app",
+  "orders_app",
+  "checkout_app",
+]
 
 [tool.ruff.format]
 docstring-code-format = true
@@ -83,3 +92,44 @@ xfail_strict = true
 filterwarnings = ["error"]   # DeprecationWarning из зависимостей видны сразу, а не после апгрейда
 asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.importlinter]
+root_packages = ["checkout_app"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Домен checkout не зависит от фреймворков и инфраструктуры"
+type = "forbidden"
+source_modules = ["checkout_app.domain"]
+forbidden_modules = ["fastapi", "starlette", "pydantic", "sqlalchemy", "httpx", "structlog", "labkit"]
+
+[[tool.importlinter.contracts]]
+name = "Сценарии checkout не знают про HTTP и БД"
+type = "forbidden"
+source_modules = ["checkout_app.application"]
+forbidden_modules = ["fastapi", "starlette", "pydantic", "sqlalchemy", "httpx"]
+
+[[tool.importlinter.contracts]]
+name = "Слои checkout: точка сборки → вход/адаптеры → приложение → домен"
+type = "layers"
+layers = [
+    "checkout_app.main",
+    "checkout_app.entrypoints | checkout_app.adapters",
+    "checkout_app.application",
+    "checkout_app.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Адаптеры независимы друг от друга"
+type = "independence"
+modules = [
+  "checkout_app.adapters.*",
+  "checkout_app.adapters.notifier",
+  "checkout_app.adapters.clock",
+]
+
+[[tool.importlinter.contracts]]
+name = "Нет циклов между соседними пакетами домена"
+type = "acyclic_siblings"
+ancestors = ["checkout_app.domain"]
+depth = 1

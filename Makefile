@@ -11,9 +11,11 @@ fmt:
 lint:
 	uv run ruff format --check
 	uv run ruff check
+	uv run lint-imports
 
 typecheck:
 	uv run mypy libs/*/src labs/*/src
+	uv run mypy labs/04-checkout/checkout_tests/unit/fakes.py
 
 test:
 	uv run pytest
