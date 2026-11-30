@@ -1,8 +1,8 @@
 import copy
+import json
 from uuid import UUID
 
 import pytest
-from structlog.testing import capture_logs
 
 from checkout_app.domain.errors import (
     DomainError,
@@ -141,19 +141,19 @@ async def test_same_promo_for_another_customer_is_allowed() -> None:
     assert world.storage.redemptions[(PROMO, other.customer_id)] == other.id
 
 
-async def test_notifier_failure_keeps_order() -> None:
+async def test_notifier_failure_keeps_order(capsys: pytest.CaptureFixture[str]) -> None:
     world = World()
     world.notifier.fail = True
 
-    with capture_logs() as logs:
-        order = await world.place([(SKU_A, 1)], promo_code=PROMO)
+    order = await world.place([(SKU_A, 1)], promo_code=PROMO)
 
     assert order.id in world.storage.orders
     assert world.storage.products[SKU_A].stock == 4
     assert world.storage.promotions[PROMO].used_count == 1
     assert world.storage.redemptions[(PROMO, order.customer_id)] == order.id
 
-    [notification_failed_event] = [entry for entry in logs if entry["event"] == "notification_failed"]
-    assert notification_failed_event["order_id"] == str(order.id)
-    assert notification_failed_event["log_level"] == "warning"
-    assert notification_failed_event["exc_info"] is True
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    [failure] = [event for event in events if event["event"] == "notification_failed"]
+    assert failure["order_id"] == str(order.id)
+    assert failure["level"] == "warning"
+    assert failure["exception"][0]["exc_type"] == "NotificationError"
