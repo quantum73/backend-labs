@@ -8,13 +8,14 @@ import pytest
 from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from checkout_app.adapters.sql.tables import products
+from checkout_app.adapters.sql.tables import products, promo_codes
 from checkout_app.adapters.sql.uow import SqlUnitOfWork
 from checkout_app.application.ports import ConcurrencyConflictError, UnitOfWork
 from checkout_app.domain.catalog import Product
-from checkout_app.domain.errors import InsufficientStockError
-from checkout_app.domain.money import Money
+from checkout_app.domain.errors import InsufficientStockError, PromoExhaustedError
+from checkout_app.domain.money import Money, Percent
 from checkout_app.domain.order import CartItem, OrderStatus
+from checkout_app.domain.promotion import Promotion
 from checkout_tests.integration.helpers import CREATED_AT, make_order
 from checkout_tests.unit.fakes import FakeUnitOfWork, InMemoryStorage
 
@@ -23,6 +24,7 @@ from checkout_tests.unit.fakes import FakeUnitOfWork, InMemoryStorage
 class Backend:
     uow: Callable[[], UnitOfWork]
     add_product: Callable[[int, int], Awaitable[str]]
+    add_promo: Callable[[int, int], Awaitable[str]]  # (max_uses, used_count) -> code
 
 
 @pytest.fixture(params=["fake", "sql"])
@@ -32,6 +34,9 @@ def backend(request: pytest.FixtureRequest) -> Backend:
     def next_sku() -> str:
         return f"SKU-{prefix}-{next(counter):03d}"
 
+    def next_code() -> str:
+        return f"PROMO-{prefix}-{next(counter):03d}"
+
     if request.param == "fake":
         storage = InMemoryStorage()
 
@@ -40,7 +45,24 @@ def backend(request: pytest.FixtureRequest) -> Backend:
             storage.products[sku] = Product(sku, Money(price), stock)
             return sku
 
-        return Backend(uow=lambda: FakeUnitOfWork(storage), add_product=add_fake_product)
+        async def add_fake_promo(max_uses: int, used_count: int) -> str:
+            code = next_code()
+            storage.promotions[code] = Promotion(
+                code=code,
+                percent=Percent(10),
+                min_subtotal=Money.zero(),
+                max_discount=Money(1_000_000),
+                valid_until=CREATED_AT + timedelta(days=7),
+                max_uses=max_uses,
+                used_count=used_count,
+            )
+            return code
+
+        return Backend(
+            uow=lambda: FakeUnitOfWork(storage),
+            add_product=add_fake_product,
+            add_promo=add_fake_promo,
+        )
 
     request.getfixturevalue("client")  # схему создаёт lifespan приложения
     db: AsyncEngine = request.getfixturevalue("db")
@@ -51,7 +73,27 @@ def backend(request: pytest.FixtureRequest) -> Backend:
             await conn.execute(insert(products).values(sku=sku, name="Товар", price_kopecks=price, stock=stock))
         return sku
 
-    return Backend(uow=lambda: SqlUnitOfWork(db), add_product=add_sql_product)
+    async def add_sql_promo(max_uses: int, used_count: int) -> str:
+        code = next_code()
+        async with db.begin() as conn:
+            await conn.execute(
+                insert(promo_codes).values(
+                    code=code,
+                    percent_off=10,
+                    min_subtotal_kopecks=0,
+                    max_discount_kopecks=1_000_000,
+                    valid_until=CREATED_AT + timedelta(days=7),
+                    max_uses=max_uses,
+                    used_count=used_count,
+                )
+            )
+        return code
+
+    return Backend(
+        uow=lambda: SqlUnitOfWork(db),
+        add_product=add_sql_product,
+        add_promo=add_sql_promo,
+    )
 
 
 pytestmark = pytest.mark.asyncio
@@ -212,3 +254,28 @@ async def test_save_increments_version(backend: Backend) -> None:
     assert second is not None
     assert second.version == 1
     assert second.status == OrderStatus.CANCELLED
+
+
+async def test_redeem_of_last_use_taken_by_concurrent_transaction_fails(backend: Backend) -> None:
+    code = await backend.add_promo(1, 0)
+    first_customer, second_customer = uuid.uuid4(), uuid.uuid4()
+
+    async with backend.uow() as first:
+        promotion = await first.promotions.get(code)
+        assert promotion is not None
+        assert promotion.used_count == 0
+
+        async with backend.uow() as second:
+            await second.promotions.redeem(code, second_customer, uuid.uuid4())
+            await second.commit()
+
+        with pytest.raises(PromoExhaustedError) as err:
+            await first.promotions.redeem(code, first_customer, uuid.uuid4())
+
+    assert err.value.code == code
+    async with backend.uow() as uow:
+        stored = await uow.promotions.get(code)
+        assert stored is not None
+        assert stored.used_count == 1
+        assert await uow.promotions.is_redeemed_by(code, second_customer)
+        assert not await uow.promotions.is_redeemed_by(code, first_customer)

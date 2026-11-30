@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from checkout_app.adapters.sql.tables import order_lines, orders, products, promo_codes, promo_redemptions
 from checkout_app.application.ports import ConcurrencyConflictError, StoredDataError
 from checkout_app.domain.catalog import Product
-from checkout_app.domain.errors import InsufficientStockError
+from checkout_app.domain.errors import InsufficientStockError, PromoExhaustedError
 from checkout_app.domain.money import Money, Percent
 from checkout_app.domain.order import CartItem, Order, OrderLine, OrderStatus
 from checkout_app.domain.pricing import Pricing
@@ -128,9 +128,15 @@ class SqlPromotionRepository:
 
     async def redeem(self, code: str, customer_id: UUID, order_id: UUID) -> None:
         stmt_update = (
-            update(promo_codes).where(promo_codes.c.code == code).values(used_count=promo_codes.c.used_count + 1)
+            update(promo_codes)
+            .where(
+                promo_codes.c.code == code,
+                promo_codes.c.used_count < promo_codes.c.max_uses,
+            )
+            .values(used_count=promo_codes.c.used_count + 1)
         )
-        await self.conn.execute(stmt_update)
+        if (await self.conn.execute(stmt_update)).rowcount != 1:
+            raise PromoExhaustedError(code=code)
 
         stmt_insert = insert(promo_redemptions).values(code=code, customer_id=customer_id, order_id=order_id)
         await self.conn.execute(stmt_insert)

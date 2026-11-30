@@ -44,7 +44,10 @@ class PromotionRepository(Protocol):
     async def is_redeemed_by(self, code: str, customer_id: uuid.UUID) -> bool: ...
 
     async def redeem(self, code: str, customer_id: uuid.UUID, order_id: uuid.UUID) -> None:
-        """Увеличивает used_count и записывает использование покупателем."""
+        """
+        Увеличивает used_count и записывает использование покупателем.
+        Лимит проверяется атомарно с записью: если used_count уже достиг max_uses - PromoExhaustedError.
+        """
 
     async def release(self, code: str, customer_id: uuid.UUID) -> None: ...
 

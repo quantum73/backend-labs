@@ -10,6 +10,7 @@ from uuid import UUID
 
 from checkout_app.application.ports import Clock, ConcurrencyConflictError, NotificationError, Notifier, UnitOfWork
 from checkout_app.domain.catalog import Product
+from checkout_app.domain.errors import PromoExhaustedError
 from checkout_app.domain.order import CartItem, Order, OrderPlaced
 from checkout_app.domain.promotion import Promotion
 
@@ -50,27 +51,31 @@ class FakeProductRepository:
 
 @dataclass
 class FakePromotionRepository:
-    storage: InMemoryStorage
+    shared: InMemoryStorage
+    working: InMemoryStorage
 
     async def get(self, code: str) -> Promotion | None:
-        return self.storage.promotions.get(code)
+        return self.working.promotions.get(code)
 
     async def is_redeemed_by(self, code: str, customer_id: UUID) -> bool:
-        return self.storage.redemptions.get((code, customer_id)) is not None
+        return self.working.redemptions.get((code, customer_id)) is not None
 
     async def redeem(self, code: str, customer_id: UUID, order_id: UUID) -> None:
-        promo = self.storage.promotions[code]
-        updated_promo = dataclasses.replace(promo, used_count=promo.used_count + 1)
-        self.storage.promotions[code] = updated_promo
+        promo = self.shared.promotions.get(code) or self.working.promotions[code]
+        if promo.used_count >= promo.max_uses:
+            raise PromoExhaustedError(code=code)
 
-        self.storage.redemptions[(code, customer_id)] = order_id
+        updated_promo = dataclasses.replace(promo, used_count=promo.used_count + 1)
+        self.working.promotions[code] = updated_promo
+
+        self.working.redemptions[(code, customer_id)] = order_id
 
     async def release(self, code: str, customer_id: UUID) -> None:
-        promo = self.storage.promotions[code]
+        promo = self.working.promotions[code]
         updated_promo = dataclasses.replace(promo, used_count=promo.used_count - 1)
-        self.storage.promotions[code] = updated_promo
+        self.working.promotions[code] = updated_promo
 
-        self.storage.redemptions.pop((code, customer_id), None)
+        self.working.redemptions.pop((code, customer_id), None)
 
 
 @dataclass
@@ -108,7 +113,7 @@ class FakeUnitOfWork:
 
     @property
     def promotions(self) -> FakePromotionRepository:
-        return FakePromotionRepository(self._transaction())
+        return FakePromotionRepository(shared=self.shared, working=self._transaction())
 
     @property
     def orders(self) -> FakeOrderRepository:

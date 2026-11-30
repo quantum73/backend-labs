@@ -69,7 +69,7 @@ uv run pytest labs/04-checkout -q                           # вместе с SQ
 | `checkout_tests/unit/application` | Сценарии на фейках: результат в хранилище, откат, гонка отмены | нет |
 | `checkout_tests/unit/adapters`, `unit/entrypoints` | HTTP-уведомления, таблица ошибок | нет |
 | `checkout_tests/integration` | Контрактные тесты: один набор для фейка и SQL; битые данные в БД | да |
-| `checkout_tests/acceptance` | Характеризационные (поведение легаси) и поведение части 4 через HTTP | да |
+| `checkout_tests/acceptance` | Характеризационные (поведение легаси), поведение части 4 и ⭐2 через HTTP | да |
 
 PostgreSQL поднимается сам через `testcontainers`. Для частых прогонов быстрее БД из compose (порт `5434`):
 ```bash
@@ -112,6 +112,11 @@ CHECKOUT_TEST_DATABASE_URL=postgresql+asyncpg://checkout:checkout@localhost:5434
 | Почему так | Списание коммутативно, проверка и запись выполняются в БД под блокировкой строки. Версия здесь дала бы лишние конфликты на популярных товарах | Правило проверяется в Python. Перенести его в `WHERE` — значит продублировать домен в SQL. Версия проверяет, что заказ не изменился с момента чтения |
 | Что получает проигравший | `409 insufficient-stock` | Сценарий [повторяется один раз](src/checkout_app/application/cancel_order.py#L36): заказ уже отменён, домен отвечает `409 order-not-cancellable`. Повторный конфликт — `409 concurrent-modification` |
 
+Лимит промокода (⭐2) защищён так же, как остатки: правило — одно сравнение, поэтому
+[`redeem`](src/checkout_app/adapters/sql/repositories.py#L129) делает
+`UPDATE … SET used_count = used_count + 1 WHERE used_count < max_uses`. Ноль строк — `PromoExhaustedError`,
+проигравший получает `409 promo-exhausted`, транзакция откатывается вместе со списанными остатками.
+
 Оба механизма работают на READ COMMITTED: второй `UPDATE` той же строки ждёт коммита первого, затем PostgreSQL
 перечитывает строку и заново проверяет `WHERE`.
 
@@ -151,8 +156,6 @@ HTTP-слой [пишет](src/checkout_app/entrypoints/http/errors.py#L65) `sto
   `Idempotency-Key` с claim-first, как в лабе 3.
 - **IDOR.** Заказ читается и отменяется по одному `order_id`, без аутентификации. Решение — проверка
   `customer_id` текущего покупателя, на чужой заказ `404`.
-- **Гонка лимита промокода.** `used_count >= max_uses` проверяется по прочитанному значению: последнее
-  использование может достаться двоим (⭐2, не сделано). Решение — `used_count = used_count + 1 WHERE used_count < max_uses`.
 - **Параллельный повтор промокода одним покупателем** упирается в первичный ключ `promo_redemptions`: второй
   запрос получает `500`, а не `409 promo-already-used`.
 - **Нет таймаутов БД** (`statement_timeout`, таймаут подключения и ожидания пула): медленная БД — долгий ответ
