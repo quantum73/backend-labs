@@ -3,7 +3,7 @@ name = "aggregator-app"
 version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
-    "httpx>=0.28",
+    "httpx>=0.29.0",
     "labkit",
     "pydantic>=2.14.4",
     "structlog>=25.4",
