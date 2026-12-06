@@ -7,7 +7,7 @@ dependencies = [
     "uvicorn[standard]>=0.54",
     "sqlalchemy[asyncio]>=2.1.9",
     "asyncpg>=0.32",
-    "httpx>=0.28",
+    "httpx>=0.29.0",
     "labkit",
 ]
 
