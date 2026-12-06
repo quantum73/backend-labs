@@ -251,16 +251,32 @@ async def test_cancel_mid_request_propagates_and_releases_slots():
     assert asyncio.all_tasks() == {asyncio.current_task()}
 
 
-async def test_loop_is_not_blocked_by_signature_checks():
+async def test_loop_is_not_blocked_by_signature_checks(monkeypatch):
+    # Настоящая проверка (~4 мс) сравнима с шумом loop lag: 30 ответов разом, GC, планировщик ОС.
+    # На медленном CI шум доходил до 20 мс, и порог 20 мс флапал.
+    # Блокирующая заглушка на 100 мс разводит исходы: в loop она даёт lag >= 100 мс, в пуле lag остаётся шумом.
+    verify_block_s = 0.1
+    loop_thread = threading.get_ident()
+    verify_threads: set[int] = set()
+
+    def blocking_verify(offer: Offer) -> bool:
+        verify_threads.add(threading.get_ident())
+        time.sleep(verify_block_s)
+        return True
+
+    monkeypatch.setattr("aggregator_app.client.verify_signature", blocking_verify)
     transport = FakeMarketplaceTransport(dict.fromkeys(SOURCES, FAST), seed=1)
 
     async with LoopLagMonitor(interval_s=MONITOR_INTERVAL_S) as monitor:
-        async with _client(transport) as client, asyncio.TaskGroup() as tg:
+        # 10 потоков, а не по числу CPU: время теста не зависит от машины (30 * 0.1 с / 10 = 0.3 с)
+        async with _client(transport, verify_workers=10) as client, asyncio.TaskGroup() as tg:
             tasks = [tg.create_task(client.fetch(SOURCES[i % 6], f"SKU-{i}", deadline=_deadline(5))) for i in range(30)]
         await _let_monitor_record()
 
     assert all(isinstance(task.result(), Fetched) for task in tasks)
-    assert monitor.max_s < 0.02
+    assert verify_threads, "проверка подписи не вызывалась"
+    assert loop_thread not in verify_threads, "проверка подписи выполнялась в потоке event loop"
+    assert monitor.max_s < verify_block_s / 2
 
 
 async def test_signature_check_counts_against_deadline(monkeypatch):
