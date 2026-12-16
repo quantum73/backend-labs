@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from loyalty_app.domain import Account, InvalidPointsError, InvalidTtlError
+from loyalty_app.domain import Account, Allocation, InvalidPointsError, InvalidTtlError
 from loyalty_tests.clocks import T0
 
 
@@ -144,3 +144,12 @@ def test_spend_reduces_balance() -> None:
     account.spend(operation_id="s1", points=30, at=T0)
 
     assert account.balance(at=T0) == 70
+
+
+def test_spend_from_single_lot_returns_its_allocation() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    allocations = account.spend(operation_id="s1", points=30, at=T0)
+
+    assert allocations == [Allocation("a1", 30)]
