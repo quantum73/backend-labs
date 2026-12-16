@@ -333,3 +333,12 @@ def test_balance_in_the_past_is_allowed() -> None:
     account.accrue(operation_id="a2", points=50, at=T0 + timedelta(days=1))
 
     assert account.balance(at=T0) == 100
+
+
+def test_repeated_accrual_does_not_add_points_twice() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    assert account.balance(at=T0) == 100
