@@ -23,6 +23,13 @@ class InvalidTtlError(DomainError):
         self.ttl_days = ttl_days
 
 
+class InsufficientPointsError(DomainError):
+    def __init__(self, *, requested: int, available: int) -> None:
+        super().__init__(f"requested {requested} points, available {available}")
+        self.requested = requested
+        self.available = available
+
+
 def _require_aware(at: datetime) -> None:
     """naive datetime - ошибка вызывающего кода, а не правило домена: не приводим к UTC молча."""
     if at.tzinfo is None or at.utcoffset() is None:
@@ -79,6 +86,10 @@ class Account:
         points: int,
         at: datetime,
     ) -> list[Allocation]:
+        available = self.balance(at=at)
+        if points > available:
+            raise InsufficientPointsError(requested=points, available=available)
+
         allocations: list[Allocation] = []
         left = points
         for lot in self._spendable_lots(at):
