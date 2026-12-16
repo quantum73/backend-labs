@@ -107,10 +107,12 @@ class Account:
     def spend(
         self,
         *,
-        operation_id: str,  # noqa: ARG002 — нужен для идемпотентности (R7)
+        operation_id: str,
         points: int,
         at: datetime,
     ) -> list[Allocation]:
+        if (operation := self._operations.get(operation_id)) is not None:
+            return list(operation.allocations)
         _check_points(points)
         _require_aware(at)
         self._check_order(at)
@@ -127,6 +129,7 @@ class Account:
             lot.points -= take
             left -= take
             allocations.append(Allocation(lot.lot_id, take))
+        self._operations[operation_id] = _Operation("spend", (points,), tuple(allocations))
         self._last_at = at
         return allocations
 
