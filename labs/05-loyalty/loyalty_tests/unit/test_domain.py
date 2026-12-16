@@ -295,3 +295,22 @@ def test_accrue_before_last_operation_raises_out_of_order() -> None:
         account.accrue(operation_id="a2", points=100, at=T0)
 
     assert account.balance(at=T0 + timedelta(days=1)) == 100
+
+
+def test_spend_before_last_operation_raises_out_of_order() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0 + timedelta(days=1))
+
+    with pytest.raises(OutOfOrderOperationError):
+        account.spend(operation_id="s1", points=10, at=T0)
+
+    assert account.balance(at=T0 + timedelta(days=1)) == 100
+
+
+def test_spend_moves_last_operation_time() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.spend(operation_id="s1", points=10, at=T0 + timedelta(days=1))
+
+    with pytest.raises(OutOfOrderOperationError):
+        account.accrue(operation_id="a2", points=100, at=T0)
