@@ -30,6 +30,12 @@ class InsufficientPointsError(DomainError):
         self.available = available
 
 
+class DuplicateOperationError(DomainError):
+    def __init__(self, operation_id: str) -> None:
+        super().__init__(f"operation {operation_id!r} was already applied with other arguments")
+        self.operation_id = operation_id
+
+
 class OutOfOrderOperationError(DomainError):
     def __init__(self, *, at: datetime, last_at: datetime) -> None:
         super().__init__(f"operation at {at.isoformat()} is earlier than the last one at {last_at.isoformat()}")
@@ -91,7 +97,7 @@ class Account:
         at: datetime,
         ttl_days: int = MAX_TTL_DAYS,
     ) -> None:
-        if operation_id in self._operations:
+        if self._replay(operation_id, "accrue", (points, ttl_days)) is not None:
             return
         _check_points(points)
         if not 1 <= ttl_days <= MAX_TTL_DAYS:
@@ -132,6 +138,15 @@ class Account:
         self._operations[operation_id] = _Operation("spend", (points,), tuple(allocations))
         self._last_at = at
         return allocations
+
+    def _replay(self, operation_id: str, kind: str, args: tuple[int | str, ...]) -> _Operation | None:
+        """R7/R8: тот же id с теми же аргументами - повтор, с другими или другого вида - дубликат."""
+        operation = self._operations.get(operation_id)
+        if operation is None:
+            return None
+        if (operation.kind, operation.args) != (kind, args):
+            raise DuplicateOperationError(operation_id)
+        return operation
 
     def _check_order(self, at: datetime) -> None:
         """R9: история только растёт во времени, то же время - можно."""
