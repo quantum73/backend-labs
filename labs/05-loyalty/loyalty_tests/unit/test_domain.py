@@ -325,3 +325,11 @@ def test_failed_operation_does_not_move_last_operation_time() -> None:
     account.accrue(operation_id="a2", points=100, at=T0 + timedelta(days=1))
 
     assert account.balance(at=T0 + timedelta(days=1)) == 200
+
+
+def test_balance_in_the_past_is_allowed() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.accrue(operation_id="a2", points=50, at=T0 + timedelta(days=1))
+
+    assert account.balance(at=T0) == 100
