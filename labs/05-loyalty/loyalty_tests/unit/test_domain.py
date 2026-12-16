@@ -401,3 +401,22 @@ def test_spend_with_same_id_and_other_points_raises_duplicate() -> None:
         account.spend(operation_id="s1", points=11, at=T0)
 
     assert account.balance(at=T0) == 90
+
+
+def test_failed_spend_does_not_take_operation_id() -> None:
+    account = Account.open(uuid.uuid4())
+    with pytest.raises(InsufficientPointsError):
+        account.spend(operation_id="s1", points=50, at=T0)
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    assert account.spend(operation_id="s1", points=50, at=T0) == [Allocation("a1", 50)]
+
+
+def test_invalid_accrual_does_not_take_operation_id() -> None:
+    account = Account.open(uuid.uuid4())
+    with pytest.raises(InvalidPointsError):
+        account.accrue(operation_id="a1", points=0, at=T0)
+
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    assert account.balance(at=T0) == 100
