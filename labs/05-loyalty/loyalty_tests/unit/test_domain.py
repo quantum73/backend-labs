@@ -66,3 +66,11 @@ def test_balance_excludes_expired_lot() -> None:
     account.accrue(operation_id="long", points=100, at=T0)
 
     assert account.balance(at=T0 + timedelta(days=30)) == 100
+
+
+def test_balance_before_accrual_excludes_lot() -> None:
+    account = Account.open(uuid.uuid4())
+
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    assert account.balance(at=T0 - timedelta(microseconds=1)) == 0
