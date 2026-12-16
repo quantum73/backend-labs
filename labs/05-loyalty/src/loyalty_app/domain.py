@@ -4,6 +4,7 @@ from typing import Self
 from uuid import UUID
 
 MAX_POINTS = 100_000
+MAX_TTL_DAYS = 365
 
 
 class DomainError(Exception):
@@ -14,6 +15,12 @@ class InvalidPointsError(DomainError):
     def __init__(self, points: int) -> None:
         super().__init__(f"points must be within 1..{MAX_POINTS}, got {points}")
         self.points = points
+
+
+class InvalidTtlError(DomainError):
+    def __init__(self, ttl_days: int) -> None:
+        super().__init__(f"ttl_days must be within 1..{MAX_TTL_DAYS}, got {ttl_days}")
+        self.ttl_days = ttl_days
 
 
 @dataclass
@@ -42,6 +49,8 @@ class Account:
     ) -> None:
         if not 1 <= points <= MAX_POINTS:
             raise InvalidPointsError(points)
+        if not 1 <= ttl_days <= MAX_TTL_DAYS:
+            raise InvalidTtlError(ttl_days)
         self._lots.append(Lot(points=points, accrued_at=at, expires_at=at + timedelta(days=ttl_days)))
 
     def balance(self, *, at: datetime) -> int:
