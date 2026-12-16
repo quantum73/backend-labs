@@ -342,3 +342,15 @@ def test_repeated_accrual_does_not_add_points_twice() -> None:
     account.accrue(operation_id="a1", points=100, at=T0)
 
     assert account.balance(at=T0) == 100
+
+
+def test_repeated_spend_returns_first_allocation_even_after_balance_changed() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    first = account.spend(operation_id="s1", points=60, at=T0)
+    account.spend(operation_id="s2", points=40, at=T0 + timedelta(days=1))
+
+    repeated = account.spend(operation_id="s1", points=60, at=T0 + timedelta(days=2))
+
+    assert repeated == first
+    assert account.balance(at=T0 + timedelta(days=2)) == 0
