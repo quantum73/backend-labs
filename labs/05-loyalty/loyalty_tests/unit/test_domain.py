@@ -58,3 +58,11 @@ def test_lot_lives_365_days_by_default(at: datetime, expected: int) -> None:
     account.accrue(operation_id="a1", points=100, at=T0)
 
     assert account.balance(at=at) == expected
+
+
+def test_balance_excludes_expired_lot() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="promo", points=50, at=T0, ttl_days=30)
+    account.accrue(operation_id="long", points=100, at=T0)
+
+    assert account.balance(at=T0 + timedelta(days=30)) == 100
