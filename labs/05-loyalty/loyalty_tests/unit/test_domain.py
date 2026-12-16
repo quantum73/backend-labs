@@ -108,3 +108,16 @@ def test_accrue_rejects_ttl_out_of_range(ttl_days: int) -> None:
 
     with pytest.raises(InvalidTtlError):
         account.accrue(operation_id="a1", points=100, at=T0, ttl_days=ttl_days)
+
+
+@pytest.mark.parametrize(
+    "kwargs", [{"points": 100_001}, {"points": 50, "ttl_days": 366}], ids=["invalid-points", "invalid-ttl"]
+)
+def test_invalid_accrual_leaves_balance_unchanged(kwargs: dict[str, int]) -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    with pytest.raises((InvalidPointsError, InvalidTtlError)):
+        account.accrue(operation_id="a2", at=T0, **kwargs)
+
+    assert account.balance(at=T0) == 100
