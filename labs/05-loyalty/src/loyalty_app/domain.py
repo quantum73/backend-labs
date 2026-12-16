@@ -1,13 +1,19 @@
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Self
 from uuid import UUID
 
 
 @dataclass
+class Lot:
+    points: int
+    expires_at: datetime
+
+
+@dataclass
 class Account:
     customer_id: UUID
-    _points: int = 0
+    _lots: list[Lot] = field(default_factory=list)
 
     @classmethod
     def open(cls, customer_id: UUID) -> Self:
@@ -18,10 +24,10 @@ class Account:
         *,
         operation_id: str,  # noqa: ARG002 — станет lot_id партии (R1)
         points: int,
-        at: datetime,  # noqa: ARG002 — нужен со сгоранием партий (R2)
-        ttl_days: int = 365,  # noqa: ARG002 — нужен со сгоранием партий (R2)
+        at: datetime,
+        ttl_days: int = 365,
     ) -> None:
-        self._points += points
+        self._lots.append(Lot(points=points, expires_at=at + timedelta(days=ttl_days)))
 
-    def balance(self, *, at: datetime) -> int:  # noqa: ARG002 — нужен со сгоранием партий (R2)
-        return self._points
+    def balance(self, *, at: datetime) -> int:
+        return sum(lot.points for lot in self._lots if at < lot.expires_at)
