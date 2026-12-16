@@ -121,3 +121,17 @@ def test_invalid_accrual_leaves_balance_unchanged(kwargs: dict[str, int]) -> Non
         account.accrue(operation_id="a2", at=T0, **kwargs)
 
     assert account.balance(at=T0) == 100
+
+
+def test_accrue_rejects_naive_datetime() -> None:
+    account = Account.open(uuid.uuid4())
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        account.accrue(operation_id="a1", points=100, at=T0.replace(tzinfo=None))
+
+
+def test_balance_rejects_naive_datetime() -> None:
+    account = Account.open(uuid.uuid4())
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        account.balance(at=T0.replace(tzinfo=None))
