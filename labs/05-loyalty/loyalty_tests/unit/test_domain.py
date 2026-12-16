@@ -314,3 +314,14 @@ def test_spend_moves_last_operation_time() -> None:
 
     with pytest.raises(OutOfOrderOperationError):
         account.accrue(operation_id="a2", points=100, at=T0)
+
+
+def test_failed_operation_does_not_move_last_operation_time() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    with pytest.raises(InsufficientPointsError):
+        account.spend(operation_id="s1", points=500, at=T0 + timedelta(days=2))
+
+    account.accrue(operation_id="a2", points=100, at=T0 + timedelta(days=1))
+
+    assert account.balance(at=T0 + timedelta(days=1)) == 200
