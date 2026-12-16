@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from loyalty_app.domain import Account
+from loyalty_app.domain import Account, InvalidPointsError
 from loyalty_tests.clocks import T0
 
 
@@ -74,3 +74,20 @@ def test_balance_before_accrual_excludes_lot() -> None:
     account.accrue(operation_id="a1", points=100, at=T0)
 
     assert account.balance(at=T0 - timedelta(microseconds=1)) == 0
+
+
+@pytest.mark.parametrize("points", [1, 100_000], ids=["min", "max"])
+def test_accrue_accepts_points_within_range(points: int) -> None:
+    account = Account.open(uuid.uuid4())
+
+    account.accrue(operation_id="a1", points=points, at=T0)
+
+    assert account.balance(at=T0) == points
+
+
+@pytest.mark.parametrize("points", [0, -1, 100_001], ids=["zero", "negative", "over-max"])
+def test_accrue_rejects_points_out_of_range(points: int) -> None:
+    account = Account.open(uuid.uuid4())
+
+    with pytest.raises(InvalidPointsError):
+        account.accrue(operation_id="a1", points=points, at=T0)
