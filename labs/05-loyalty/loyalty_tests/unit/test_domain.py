@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from loyalty_app.domain import Account, Allocation, InvalidPointsError, InvalidTtlError
+from loyalty_app.domain import Account, Allocation, InsufficientPointsError, InvalidPointsError, InvalidTtlError
 from loyalty_tests.clocks import T0
 
 
@@ -204,3 +204,32 @@ def test_spend_skips_emptied_lots() -> None:
     allocations = account.spend(operation_id="s2", points=5, at=T0)
 
     assert allocations == [Allocation("a2", 5)]
+
+
+def test_spend_more_than_balance_raises_insufficient() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    with pytest.raises(InsufficientPointsError) as err:
+        account.spend(operation_id="s1", points=101, at=T0)
+
+    assert (err.value.requested, err.value.available) == (101, 100)
+
+
+def test_spend_from_empty_account_reports_zero_available() -> None:
+    account = Account.open(uuid.uuid4())
+
+    with pytest.raises(InsufficientPointsError) as err:
+        account.spend(operation_id="s1", points=1, at=T0)
+
+    assert err.value.available == 0
+
+
+def test_expired_points_are_not_available() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0, ttl_days=30)
+
+    with pytest.raises(InsufficientPointsError) as err:
+        account.spend(operation_id="s1", points=50, at=T0 + timedelta(days=30))
+
+    assert err.value.available == 0
