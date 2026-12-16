@@ -36,6 +36,11 @@ def _require_aware(at: datetime) -> None:
         raise ValueError(f"`at` must be timezone-aware, got {at.isoformat()}")
 
 
+def _check_points(points: int) -> None:
+    if not 1 <= points <= MAX_POINTS:
+        raise InvalidPointsError(points)
+
+
 @dataclass(frozen=True, slots=True)
 class Allocation:
     lot_id: str
@@ -70,8 +75,7 @@ class Account:
         at: datetime,
         ttl_days: int = MAX_TTL_DAYS,
     ) -> None:
-        if not 1 <= points <= MAX_POINTS:
-            raise InvalidPointsError(points)
+        _check_points(points)
         if not 1 <= ttl_days <= MAX_TTL_DAYS:
             raise InvalidTtlError(ttl_days)
         _require_aware(at)
@@ -86,6 +90,7 @@ class Account:
         points: int,
         at: datetime,
     ) -> list[Allocation]:
+        _check_points(points)
         available = self.balance(at=at)
         if points > available:
             raise InsufficientPointsError(requested=points, available=available)
