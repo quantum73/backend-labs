@@ -101,6 +101,8 @@ class Account:
         at: datetime,
     ) -> list[Allocation]:
         _check_points(points)
+        _require_aware(at)
+        self._check_order(at)
         available = self.balance(at=at)
         if points > available:
             raise InsufficientPointsError(requested=points, available=available)
@@ -114,6 +116,7 @@ class Account:
             lot.points -= take
             left -= take
             allocations.append(Allocation(lot.lot_id, take))
+        self._last_at = at
         return allocations
 
     def _check_order(self, at: datetime) -> None:
