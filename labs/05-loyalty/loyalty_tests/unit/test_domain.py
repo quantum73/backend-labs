@@ -354,3 +354,15 @@ def test_repeated_spend_returns_first_allocation_even_after_balance_changed() ->
 
     assert repeated == first
     assert account.balance(at=T0 + timedelta(days=2)) == 0
+
+
+def test_repeat_with_time_in_the_past_returns_first_result() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    first = account.spend(operation_id="s1", points=30, at=T0 + timedelta(days=1))
+    account.accrue(operation_id="a2", points=50, at=T0 + timedelta(days=2))
+
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    assert account.spend(operation_id="s1", points=30, at=T0) == first
+    assert account.balance(at=T0 + timedelta(days=2)) == 120
