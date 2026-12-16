@@ -153,3 +153,13 @@ def test_spend_from_single_lot_returns_its_allocation() -> None:
     allocations = account.spend(operation_id="s1", points=30, at=T0)
 
     assert allocations == [Allocation("a1", 30)]
+
+
+def test_spend_crosses_lots_in_accrual_order() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="first", points=10, at=T0)
+    account.accrue(operation_id="second", points=10, at=T0)
+
+    allocations = account.spend(operation_id="s1", points=15, at=T0)
+
+    assert allocations == [Allocation("first", 10), Allocation("second", 5)]
