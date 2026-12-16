@@ -42,6 +42,9 @@ class Lot:
     accrued_at: datetime
     expires_at: datetime
 
+    def is_active(self, at: datetime) -> bool:
+        return self.accrued_at <= at < self.expires_at
+
 
 @dataclass
 class Account:
@@ -74,11 +77,11 @@ class Account:
         *,
         operation_id: str,  # noqa: ARG002 — нужен для идемпотентности (R7)
         points: int,
-        at: datetime,  # noqa: ARG002 — нужен, когда партии начнут сгорать до списания (R4)
+        at: datetime,
     ) -> list[Allocation]:
         allocations: list[Allocation] = []
         left = points
-        for lot in sorted(self._lots, key=lambda lot: lot.expires_at):
+        for lot in sorted((lot for lot in self._lots if lot.is_active(at)), key=lambda lot: lot.expires_at):
             if left == 0:
                 break
             take = min(lot.points, left)
@@ -89,4 +92,4 @@ class Account:
 
     def balance(self, *, at: datetime) -> int:
         _require_aware(at)
-        return sum(lot.points for lot in self._lots if lot.accrued_at <= at < lot.expires_at)
+        return sum(lot.points for lot in self._lots if lot.is_active(at))
