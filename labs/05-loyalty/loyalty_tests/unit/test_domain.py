@@ -183,3 +183,13 @@ def test_lots_with_equal_expiry_are_spent_in_accrual_order() -> None:
     allocations = account.spend(operation_id="s1", points=15, at=T0 + timedelta(days=2))
 
     assert allocations == [Allocation("z-first", 10), Allocation("a-second", 5)]
+
+
+def test_spend_skips_expired_lots() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="promo", points=50, at=T0, ttl_days=30)
+    account.accrue(operation_id="long", points=100, at=T0)
+
+    allocations = account.spend(operation_id="s1", points=70, at=T0 + timedelta(days=30))
+
+    assert allocations == [Allocation("long", 70)]
