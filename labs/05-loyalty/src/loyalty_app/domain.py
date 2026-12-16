@@ -78,7 +78,7 @@ class Account:
     ) -> list[Allocation]:
         allocations: list[Allocation] = []
         left = points
-        for lot in self._lots:
+        for lot in sorted(self._lots, key=lambda lot: lot.expires_at):
             if left == 0:
                 break
             take = min(lot.points, left)
