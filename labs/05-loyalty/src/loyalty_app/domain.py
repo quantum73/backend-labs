@@ -29,6 +29,12 @@ def _require_aware(at: datetime) -> None:
         raise ValueError(f"`at` must be timezone-aware, got {at.isoformat()}")
 
 
+@dataclass(frozen=True, slots=True)
+class Allocation:
+    lot_id: str
+    points: int
+
+
 @dataclass
 class Lot:
     points: int
@@ -59,6 +65,16 @@ class Account:
             raise InvalidTtlError(ttl_days)
         _require_aware(at)
         self._lots.append(Lot(points=points, accrued_at=at, expires_at=at + timedelta(days=ttl_days)))
+
+    def spend(
+        self,
+        *,
+        operation_id: str,  # noqa: ARG002 — нужен для идемпотентности (R7)
+        points: int,
+        at: datetime,  # noqa: ARG002 — нужен, когда партии начнут сгорать до списания (R4)
+    ) -> list[Allocation]:
+        self._lots[0].points -= points
+        return []
 
     def balance(self, *, at: datetime) -> int:
         _require_aware(at)
