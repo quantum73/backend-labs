@@ -117,7 +117,7 @@ class Account:
         points: int,
         at: datetime,
     ) -> list[Allocation]:
-        if (operation := self._operations.get(operation_id)) is not None:
+        if (operation := self._replay(operation_id, "spend", (points,))) is not None:
             return list(operation.allocations)
         _check_points(points)
         _require_aware(at)
