@@ -16,3 +16,12 @@ def test_accrue_adds_points_to_balance() -> None:
     account.accrue(operation_id="a1", points=100, at=T0)
 
     assert account.balance(at=T0) == 100
+
+
+def test_two_accruals_add_up() -> None:
+    account = Account.open(uuid.uuid4())
+
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.accrue(operation_id="a2", points=50, at=T0)
+
+    assert account.balance(at=T0) == 150
