@@ -135,3 +135,12 @@ def test_balance_rejects_naive_datetime() -> None:
 
     with pytest.raises(ValueError, match="timezone-aware"):
         account.balance(at=T0.replace(tzinfo=None))
+
+
+def test_spend_reduces_balance() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    account.spend(operation_id="s1", points=30, at=T0)
+
+    assert account.balance(at=T0) == 70
