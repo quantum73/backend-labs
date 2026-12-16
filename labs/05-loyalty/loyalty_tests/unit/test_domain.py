@@ -3,7 +3,14 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from loyalty_app.domain import Account, Allocation, InsufficientPointsError, InvalidPointsError, InvalidTtlError
+from loyalty_app.domain import (
+    Account,
+    Allocation,
+    InsufficientPointsError,
+    InvalidPointsError,
+    InvalidTtlError,
+    OutOfOrderOperationError,
+)
 from loyalty_tests.clocks import T0
 
 
@@ -269,3 +276,22 @@ def test_spend_rejects_naive_datetime() -> None:
 
     with pytest.raises(ValueError, match="timezone-aware"):
         account.spend(operation_id="s1", points=1, at=T0.replace(tzinfo=None))
+
+
+def test_operation_at_the_same_time_as_previous_is_allowed() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    account.accrue(operation_id="a2", points=100, at=T0)
+
+    assert account.balance(at=T0) == 200
+
+
+def test_accrue_before_last_operation_raises_out_of_order() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0 + timedelta(days=1))
+
+    with pytest.raises(OutOfOrderOperationError):
+        account.accrue(operation_id="a2", points=100, at=T0)
+
+    assert account.balance(at=T0 + timedelta(days=1)) == 100
