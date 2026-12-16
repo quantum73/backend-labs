@@ -65,11 +65,19 @@ class Lot:
         return self.accrued_at <= at < self.expires_at
 
 
+@dataclass(frozen=True, slots=True)
+class _Operation:
+    kind: str
+    args: tuple[int | str, ...]
+    allocations: tuple[Allocation, ...] = ()
+
+
 @dataclass
 class Account:
     customer_id: UUID
     _lots: list[Lot] = field(default_factory=list)
     _last_at: datetime | None = None
+    _operations: dict[str, _Operation] = field(default_factory=dict)
 
     @classmethod
     def open(cls, customer_id: UUID) -> Self:
@@ -83,6 +91,8 @@ class Account:
         at: datetime,
         ttl_days: int = MAX_TTL_DAYS,
     ) -> None:
+        if operation_id in self._operations:
+            return
         _check_points(points)
         if not 1 <= ttl_days <= MAX_TTL_DAYS:
             raise InvalidTtlError(ttl_days)
@@ -91,6 +101,7 @@ class Account:
         self._lots.append(
             Lot(lot_id=operation_id, points=points, accrued_at=at, expires_at=at + timedelta(days=ttl_days))
         )
+        self._operations[operation_id] = _Operation("accrue", (points, ttl_days))
         self._last_at = at
 
     def spend(
