@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from loyalty_app.domain import Account, InvalidPointsError
+from loyalty_app.domain import Account, InvalidPointsError, InvalidTtlError
 from loyalty_tests.clocks import T0
 
 
@@ -91,3 +91,20 @@ def test_accrue_rejects_points_out_of_range(points: int) -> None:
 
     with pytest.raises(InvalidPointsError):
         account.accrue(operation_id="a1", points=points, at=T0)
+
+
+@pytest.mark.parametrize("ttl_days", [1, 365], ids=["min", "max"])
+def test_accrue_accepts_ttl_within_range(ttl_days: int) -> None:
+    account = Account.open(uuid.uuid4())
+
+    account.accrue(operation_id="a1", points=100, at=T0, ttl_days=ttl_days)
+
+    assert account.balance(at=T0 + timedelta(days=ttl_days) - timedelta(microseconds=1)) == 100
+
+
+@pytest.mark.parametrize("ttl_days", [0, 366], ids=["zero", "over-max"])
+def test_accrue_rejects_ttl_out_of_range(ttl_days: int) -> None:
+    account = Account.open(uuid.uuid4())
+
+    with pytest.raises(InvalidTtlError):
+        account.accrue(operation_id="a1", points=100, at=T0, ttl_days=ttl_days)
