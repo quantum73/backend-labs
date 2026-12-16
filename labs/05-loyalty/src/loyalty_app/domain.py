@@ -45,7 +45,7 @@ class Account:
         operation_id: str,  # noqa: ARG002 — станет lot_id партии (R1)
         points: int,
         at: datetime,
-        ttl_days: int = 365,
+        ttl_days: int = MAX_TTL_DAYS,
     ) -> None:
         if not 1 <= points <= MAX_POINTS:
             raise InvalidPointsError(points)
