@@ -23,6 +23,12 @@ class InvalidTtlError(DomainError):
         self.ttl_days = ttl_days
 
 
+def _require_aware(at: datetime) -> None:
+    """naive datetime - ошибка вызывающего кода, а не правило домена: не приводим к UTC молча."""
+    if at.tzinfo is None or at.utcoffset() is None:
+        raise ValueError(f"`at` must be timezone-aware, got {at.isoformat()}")
+
+
 @dataclass
 class Lot:
     points: int
@@ -51,7 +57,9 @@ class Account:
             raise InvalidPointsError(points)
         if not 1 <= ttl_days <= MAX_TTL_DAYS:
             raise InvalidTtlError(ttl_days)
+        _require_aware(at)
         self._lots.append(Lot(points=points, accrued_at=at, expires_at=at + timedelta(days=ttl_days)))
 
     def balance(self, *, at: datetime) -> int:
+        _require_aware(at)
         return sum(lot.points for lot in self._lots if lot.accrued_at <= at < lot.expires_at)
