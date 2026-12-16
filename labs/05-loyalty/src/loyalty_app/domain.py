@@ -7,6 +7,7 @@ from uuid import UUID
 @dataclass
 class Lot:
     points: int
+    accrued_at: datetime
     expires_at: datetime
 
 
@@ -27,7 +28,7 @@ class Account:
         at: datetime,
         ttl_days: int = 365,
     ) -> None:
-        self._lots.append(Lot(points=points, expires_at=at + timedelta(days=ttl_days)))
+        self._lots.append(Lot(points=points, accrued_at=at, expires_at=at + timedelta(days=ttl_days)))
 
     def balance(self, *, at: datetime) -> int:
-        return sum(lot.points for lot in self._lots if at < lot.expires_at)
+        return sum(lot.points for lot in self._lots if lot.accrued_at <= at < lot.expires_at)
