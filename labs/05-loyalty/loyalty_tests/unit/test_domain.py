@@ -233,3 +233,15 @@ def test_expired_points_are_not_available() -> None:
         account.spend(operation_id="s1", points=50, at=T0 + timedelta(days=30))
 
     assert err.value.available == 0
+
+
+def test_insufficient_spend_leaves_lots_untouched() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=60, at=T0)
+    account.accrue(operation_id="a2", points=40, at=T0)
+
+    with pytest.raises(InsufficientPointsError):
+        account.spend(operation_id="s1", points=101, at=T0)
+
+    assert account.balance(at=T0) == 100
+    assert account.spend(operation_id="s2", points=100, at=T0) == [Allocation("a1", 60), Allocation("a2", 40)]
