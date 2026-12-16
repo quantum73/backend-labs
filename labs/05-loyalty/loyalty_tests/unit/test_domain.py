@@ -380,3 +380,24 @@ def test_accrue_with_same_id_and_other_arguments_raises_duplicate(kwargs: dict[s
         account.accrue(operation_id="a1", at=T0, **kwargs)
 
     assert account.balance(at=T0) == 100
+
+
+def test_spend_with_id_of_accrual_raises_duplicate() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="op", points=100, at=T0)
+
+    with pytest.raises(DuplicateOperationError):
+        account.spend(operation_id="op", points=10, at=T0)
+
+    assert account.balance(at=T0) == 100
+
+
+def test_spend_with_same_id_and_other_points_raises_duplicate() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.spend(operation_id="s1", points=10, at=T0)
+
+    with pytest.raises(DuplicateOperationError):
+        account.spend(operation_id="s1", points=11, at=T0)
+
+    assert account.balance(at=T0) == 90
