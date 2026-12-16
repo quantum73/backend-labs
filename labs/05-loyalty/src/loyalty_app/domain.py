@@ -37,6 +37,7 @@ class Allocation:
 
 @dataclass
 class Lot:
+    lot_id: str
     points: int
     accrued_at: datetime
     expires_at: datetime
@@ -54,7 +55,7 @@ class Account:
     def accrue(
         self,
         *,
-        operation_id: str,  # noqa: ARG002 — станет lot_id партии (R1)
+        operation_id: str,
         points: int,
         at: datetime,
         ttl_days: int = MAX_TTL_DAYS,
@@ -64,7 +65,9 @@ class Account:
         if not 1 <= ttl_days <= MAX_TTL_DAYS:
             raise InvalidTtlError(ttl_days)
         _require_aware(at)
-        self._lots.append(Lot(points=points, accrued_at=at, expires_at=at + timedelta(days=ttl_days)))
+        self._lots.append(
+            Lot(lot_id=operation_id, points=points, accrued_at=at, expires_at=at + timedelta(days=ttl_days))
+        )
 
     def spend(
         self,
@@ -73,8 +76,9 @@ class Account:
         points: int,
         at: datetime,  # noqa: ARG002 — нужен, когда партии начнут сгорать до списания (R4)
     ) -> list[Allocation]:
-        self._lots[0].points -= points
-        return []
+        lot = self._lots[0]
+        lot.points -= points
+        return [Allocation(lot.lot_id, points)]
 
     def balance(self, *, at: datetime) -> int:
         _require_aware(at)
