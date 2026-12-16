@@ -420,3 +420,12 @@ def test_invalid_accrual_does_not_take_operation_id() -> None:
     account.accrue(operation_id="a1", points=100, at=T0)
 
     assert account.balance(at=T0) == 100
+
+
+def test_accrue_repeat_with_explicit_default_ttl_is_a_repeat() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    account.accrue(operation_id="a1", points=100, at=T0, ttl_days=365)
+
+    assert account.balance(at=T0) == 100
