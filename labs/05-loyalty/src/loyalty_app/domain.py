@@ -76,9 +76,16 @@ class Account:
         points: int,
         at: datetime,  # noqa: ARG002 — нужен, когда партии начнут сгорать до списания (R4)
     ) -> list[Allocation]:
-        lot = self._lots[0]
-        lot.points -= points
-        return [Allocation(lot.lot_id, points)]
+        allocations: list[Allocation] = []
+        left = points
+        for lot in self._lots:
+            if left == 0:
+                break
+            take = min(lot.points, left)
+            lot.points -= take
+            left -= take
+            allocations.append(Allocation(lot.lot_id, take))
+        return allocations
 
     def balance(self, *, at: datetime) -> int:
         _require_aware(at)
