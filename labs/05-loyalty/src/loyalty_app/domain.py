@@ -30,6 +30,13 @@ class InsufficientPointsError(DomainError):
         self.available = available
 
 
+class OutOfOrderOperationError(DomainError):
+    def __init__(self, *, at: datetime, last_at: datetime) -> None:
+        super().__init__(f"operation at {at.isoformat()} is earlier than the last one at {last_at.isoformat()}")
+        self.at = at
+        self.last_at = last_at
+
+
 def _require_aware(at: datetime) -> None:
     """naive datetime - ошибка вызывающего кода, а не правило домена: не приводим к UTC молча."""
     if at.tzinfo is None or at.utcoffset() is None:
@@ -62,6 +69,7 @@ class Lot:
 class Account:
     customer_id: UUID
     _lots: list[Lot] = field(default_factory=list)
+    _last_at: datetime | None = None
 
     @classmethod
     def open(cls, customer_id: UUID) -> Self:
@@ -79,9 +87,11 @@ class Account:
         if not 1 <= ttl_days <= MAX_TTL_DAYS:
             raise InvalidTtlError(ttl_days)
         _require_aware(at)
+        self._check_order(at)
         self._lots.append(
             Lot(lot_id=operation_id, points=points, accrued_at=at, expires_at=at + timedelta(days=ttl_days))
         )
+        self._last_at = at
 
     def spend(
         self,
@@ -105,6 +115,11 @@ class Account:
             left -= take
             allocations.append(Allocation(lot.lot_id, take))
         return allocations
+
+    def _check_order(self, at: datetime) -> None:
+        """R9: история только растёт во времени, то же время - можно."""
+        if self._last_at is not None and at < self._last_at:
+            raise OutOfOrderOperationError(at=at, last_at=self._last_at)
 
     def _spendable_lots(self, at: datetime) -> list[Lot]:
         """R4: по возрастанию expires_at, при равенстве - в порядке начисления (sorted устойчив)."""
