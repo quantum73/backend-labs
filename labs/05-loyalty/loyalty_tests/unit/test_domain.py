@@ -193,3 +193,14 @@ def test_spend_skips_expired_lots() -> None:
     allocations = account.spend(operation_id="s1", points=70, at=T0 + timedelta(days=30))
 
     assert allocations == [Allocation("long", 70)]
+
+
+def test_spend_skips_emptied_lots() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=10, at=T0)
+    account.accrue(operation_id="a2", points=10, at=T0)
+    account.spend(operation_id="s1", points=10, at=T0)
+
+    allocations = account.spend(operation_id="s2", points=5, at=T0)
+
+    assert allocations == [Allocation("a2", 5)]
