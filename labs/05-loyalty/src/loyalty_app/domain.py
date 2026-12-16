@@ -81,7 +81,7 @@ class Account:
     ) -> list[Allocation]:
         allocations: list[Allocation] = []
         left = points
-        for lot in sorted((lot for lot in self._lots if lot.is_active(at)), key=lambda lot: lot.expires_at):
+        for lot in self._spendable_lots(at):
             if left == 0:
                 break
             take = min(lot.points, left)
@@ -89,6 +89,11 @@ class Account:
             left -= take
             allocations.append(Allocation(lot.lot_id, take))
         return allocations
+
+    def _spendable_lots(self, at: datetime) -> list[Lot]:
+        """R4: по возрастанию expires_at, при равенстве - в порядке начисления (sorted устойчив)."""
+        live = (lot for lot in self._lots if lot.points > 0 and lot.is_active(at))
+        return sorted(live, key=lambda lot: lot.expires_at)
 
     def balance(self, *, at: datetime) -> int:
         _require_aware(at)
