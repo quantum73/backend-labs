@@ -6,6 +6,7 @@ import pytest
 from loyalty_app.domain import (
     Account,
     Allocation,
+    DuplicateOperationError,
     InsufficientPointsError,
     InvalidPointsError,
     InvalidTtlError,
@@ -366,3 +367,16 @@ def test_repeat_with_time_in_the_past_returns_first_result() -> None:
 
     assert account.spend(operation_id="s1", points=30, at=T0) == first
     assert account.balance(at=T0 + timedelta(days=2)) == 120
+
+
+@pytest.mark.parametrize(
+    "kwargs", [{"points": 101}, {"points": 100, "ttl_days": 30}], ids=["other-points", "other-ttl"]
+)
+def test_accrue_with_same_id_and_other_arguments_raises_duplicate(kwargs: dict[str, int]) -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    with pytest.raises(DuplicateOperationError):
+        account.accrue(operation_id="a1", at=T0, **kwargs)
+
+    assert account.balance(at=T0) == 100
