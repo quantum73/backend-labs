@@ -262,3 +262,10 @@ def test_spend_rejects_points_out_of_range(points: int) -> None:
 
     with pytest.raises(InvalidPointsError):
         account.spend(operation_id="s1", points=points, at=T0)
+
+
+def test_spend_rejects_naive_datetime() -> None:
+    account = Account.open(uuid.uuid4())
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        account.spend(operation_id="s1", points=1, at=T0.replace(tzinfo=None))
