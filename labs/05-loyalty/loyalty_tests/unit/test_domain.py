@@ -163,3 +163,13 @@ def test_spend_crosses_lots_in_accrual_order() -> None:
     allocations = account.spend(operation_id="s1", points=15, at=T0)
 
     assert allocations == [Allocation("first", 10), Allocation("second", 5)]
+
+
+def test_spend_takes_from_lot_that_expires_first() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="long", points=100, at=T0)
+    account.accrue(operation_id="promo", points=50, at=T0 + timedelta(days=1), ttl_days=30)
+
+    allocations = account.spend(operation_id="s1", points=70, at=T0 + timedelta(days=2))
+
+    assert allocations == [Allocation("promo", 50), Allocation("long", 20)]
