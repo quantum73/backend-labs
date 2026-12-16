@@ -245,3 +245,20 @@ def test_insufficient_spend_leaves_lots_untouched() -> None:
 
     assert account.balance(at=T0) == 100
     assert account.spend(operation_id="s2", points=100, at=T0) == [Allocation("a1", 60), Allocation("a2", 40)]
+
+
+@pytest.mark.parametrize("points", [1, 100_000], ids=["min", "max"])
+def test_spend_accepts_points_within_range(points: int) -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100_000, at=T0)
+
+    assert account.spend(operation_id="s1", points=points, at=T0) == [Allocation("a1", points)]
+
+
+@pytest.mark.parametrize("points", [0, -1, 100_001], ids=["zero", "negative", "over-max"])
+def test_spend_rejects_points_out_of_range(points: int) -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100_000, at=T0)
+
+    with pytest.raises(InvalidPointsError):
+        account.spend(operation_id="s1", points=points, at=T0)
