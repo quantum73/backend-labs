@@ -42,6 +42,12 @@ class UnknownOperationError(DomainError):
         self.operation_id = operation_id
 
 
+class AlreadyRefundedError(DomainError):
+    def __init__(self, spend_operation_id: str) -> None:
+        super().__init__(f"spend {spend_operation_id!r} is already refunded")
+        self.spend_operation_id = spend_operation_id
+
+
 class OutOfOrderOperationError(DomainError):
     def __init__(self, *, at: datetime, last_at: datetime) -> None:
         super().__init__(f"operation at {at.isoformat()} is earlier than the last one at {last_at.isoformat()}")
@@ -90,6 +96,7 @@ class Account:
     _lots: list[Lot] = field(default_factory=list)
     _last_at: datetime | None = None
     _operations: dict[str, _Operation] = field(default_factory=dict)
+    _refunded: set[str] = field(default_factory=set)
 
     @classmethod
     def open(cls, customer_id: UUID) -> Self:
@@ -155,11 +162,14 @@ class Account:
         spend = self._operations.get(spend_operation_id)
         if spend is None or spend.kind != "spend":
             raise UnknownOperationError(spend_operation_id)
+        if spend_operation_id in self._refunded:
+            raise AlreadyRefundedError(spend_operation_id)
 
         restored = 0
         for allocation in spend.allocations:
             self._lot(allocation.lot_id).points += allocation.points
             restored += allocation.points
+        self._refunded.add(spend_operation_id)
         return restored
 
     def _lot(self, lot_id: str) -> Lot:
