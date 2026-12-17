@@ -1,0 +1,91 @@
+"""
+Небольшой код вокруг баллов лояльности. Он работает — нестабильны тесты к нему.
+Но иногда, чтобы починить тест, придётся поменять и код: нестабильный тест часто указывает на нетестируемый дизайн.
+"""
+
+import asyncio
+import random
+from dataclasses import dataclass
+from datetime import date
+
+# --- Z1 ---
+
+
+def days_until_expiry(expires_on: date) -> int:
+    """Сколько дней до сгорания партии."""
+    return (expires_on - date.today()).days  # noqa: DTZ011
+
+
+# --- Z2 ---
+
+_settings: dict[str, int] = {}
+
+
+def configure(**overrides: int) -> None:
+    _settings.update(overrides)
+
+
+def bonus_rate() -> int:
+    """Сколько баллов начислять за рубль покупки."""
+    return _settings.get("bonus_rate", 1)
+
+
+# --- Z3 ---
+
+
+@dataclass
+class Event:
+    name: str
+    customer: str
+
+
+class InMemoryEventBus:
+    published: list[Event] = []  # noqa: RUF012
+
+    def publish(self, event: Event) -> None:
+        self.published.append(event)
+
+
+def accrue_and_notify(bus: InMemoryEventBus, customer: str) -> None:
+    bus.publish(Event("points_accrued", customer))
+
+
+# --- Z4 ---
+
+
+class BackgroundSync:
+    """Фоновая синхронизация баланса с внешним сервисом."""
+
+    def __init__(self) -> None:
+        self.synced = False
+        self._task: asyncio.Task[None] | None = None
+
+    def start(self) -> None:
+        self._task = asyncio.create_task(self._run())
+
+    async def _run(self) -> None:
+        await asyncio.sleep(random.uniform(0, 0.02))
+        self.synced = True
+
+
+# --- Z5 ---
+
+
+def tier_badges(points: int) -> list[str]:
+    """Значки уровня для витрины."""
+    badges = {"member"}
+    if points >= 1_000:
+        badges.add("silver")
+    if points >= 10_000:
+        badges.add("gold")
+    return list(badges)
+
+
+# --- Z6 ---
+
+
+def total_accrual(purchases_kopecks: list[int]) -> int:
+    """Баллы за покупки: 1 балл за полные 100 рублей. Пустая покупка — ошибка в данных."""
+    if any(amount <= 0 for amount in purchases_kopecks):
+        raise ValueError("purchase amount must be positive")
+    return sum(amount // 10_000 for amount in purchases_kopecks)

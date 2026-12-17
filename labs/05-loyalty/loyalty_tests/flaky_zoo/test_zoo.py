@@ -1,0 +1,60 @@
+"""
+Зоопарк нестабильных тестов (часть 3). В обычном прогоне пропускаются: запуск — FLAKY_ZOO=1.
+Задача: для каждого теста найти команду, которая роняет его стабильно, назвать причину и починить её.
+Повторный запуск упавших тестов (rerun) — не починка.
+"""
+
+import asyncio
+import os
+import random
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from loyalty_tests.flaky_zoo import zoo
+
+pytestmark = pytest.mark.skipif(not os.environ.get("FLAKY_ZOO"), reason="зоопарк нестабильных тестов: FLAKY_ZOO=1")
+
+
+def test_z1_days_until_expiry() -> None:
+    expires_on = datetime.now(UTC).date() + timedelta(days=3)
+
+    assert zoo.days_until_expiry(expires_on) == 3
+
+
+def test_z2_promo_rate() -> None:
+    zoo.configure(bonus_rate=5)
+
+    assert zoo.bonus_rate() == 5
+
+
+def test_z2_default_rate() -> None:
+    assert zoo.bonus_rate() == 1
+
+
+def test_z3_accrual_publishes_one_event() -> None:
+    bus = zoo.InMemoryEventBus()
+
+    zoo.accrue_and_notify(bus, "alice")
+
+    assert len(bus.published) == 1
+
+
+@pytest.mark.asyncio
+async def test_z4_background_sync_finishes() -> None:
+    sync = zoo.BackgroundSync()
+
+    sync.start()
+    await asyncio.sleep(0.01)
+
+    assert sync.synced
+
+
+def test_z5_gold_badges() -> None:
+    assert zoo.tier_badges(15_000) == ["member", "silver", "gold"]
+
+
+def test_z6_total_accrual() -> None:
+    purchases = [random.randint(0, 50) * 10_000 for _ in range(10)]
+
+    assert zoo.total_accrual(purchases) == sum(p // 10_000 for p in purchases)
