@@ -128,17 +128,29 @@ def _operation_from_json(data: dict[str, Any]) -> _Operation:
     )
 
 
-@dataclass
+@dataclass(eq=False)
 class Account:
+    """Сущность: равенство по customer_id, а не по состоянию.
+
+    Создаётся только через open или from_snapshot: внутреннее состояние не попадает в конструктор
+    и в repr, чтобы история операций не утекла в лог вместе с объектом.
+    """
+
     customer_id: UUID
-    _lots: list[Lot] = field(default_factory=list)
-    _last_at: datetime | None = None
-    _operations: dict[str, _Operation] = field(default_factory=dict)
-    _refunded: set[str] = field(default_factory=set)
+    _lots: list[Lot] = field(default_factory=list, init=False, repr=False)
+    _last_at: datetime | None = field(default=None, init=False, repr=False)
+    _operations: dict[str, _Operation] = field(default_factory=dict, init=False, repr=False)
+    _refunded: set[str] = field(default_factory=set, init=False, repr=False)
 
     @classmethod
     def open(cls, customer_id: UUID) -> Self:
         return cls(customer_id=customer_id)
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Account) and other.customer_id == self.customer_id
+
+    def __hash__(self) -> int:
+        return hash(self.customer_id)
 
     def accrue(
         self,
