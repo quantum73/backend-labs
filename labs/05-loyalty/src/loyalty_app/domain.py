@@ -153,7 +153,7 @@ class Account:
         at: datetime,  # noqa: ARG002 — нужен для сгорания партий к моменту возврата (R5)
     ) -> int:
         spend = self._operations.get(spend_operation_id)
-        if spend is None:
+        if spend is None or spend.kind != "spend":
             raise UnknownOperationError(spend_operation_id)
 
         restored = 0
