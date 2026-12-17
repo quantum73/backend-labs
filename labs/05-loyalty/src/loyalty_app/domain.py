@@ -83,6 +83,24 @@ class Lot:
         return self.accrued_at <= at < self.expires_at
 
 
+def _lot_to_json(lot: Lot) -> dict[str, Any]:
+    return {
+        "lot_id": lot.lot_id,
+        "points": lot.points,
+        "accrued_at": lot.accrued_at.isoformat(),
+        "expires_at": lot.expires_at.isoformat(),
+    }
+
+
+def _lot_from_json(data: dict[str, Any]) -> Lot:
+    return Lot(
+        lot_id=data["lot_id"],
+        points=data["points"],
+        accrued_at=datetime.fromisoformat(data["accrued_at"]),
+        expires_at=datetime.fromisoformat(data["expires_at"]),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _Operation:
     kind: str
@@ -209,8 +227,13 @@ class Account:
 
     def to_snapshot(self) -> dict[str, Any]:
         """R11: JSON-совместимый снимок; from_snapshot восстанавливает поведение, а не только баланс."""
-        return {"customer_id": str(self.customer_id)}
+        return {
+            "customer_id": str(self.customer_id),
+            "lots": [_lot_to_json(lot) for lot in self._lots],
+        }
 
     @classmethod
     def from_snapshot(cls, snapshot: dict[str, Any]) -> Self:
-        return cls(customer_id=UUID(snapshot["customer_id"]))
+        account = cls(customer_id=UUID(snapshot["customer_id"]))
+        account._lots = [_lot_from_json(item) for item in snapshot["lots"]]
+        return account
