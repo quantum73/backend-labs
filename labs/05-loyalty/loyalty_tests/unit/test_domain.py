@@ -525,3 +525,30 @@ def test_refunded_points_are_spent_again_in_expiry_order() -> None:
     account.refund(operation_id="r1", spend_operation_id="s1", at=T0)
 
     assert account.spend(operation_id="s2", points=60, at=T0) == [Allocation("promo", 50), Allocation("long", 10)]
+
+
+def test_repeated_refund_returns_first_result_and_restores_once() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.spend(operation_id="s1", points=30, at=T0)
+    account.refund(operation_id="r1", spend_operation_id="s1", at=T0)
+
+    restored = account.refund(operation_id="r1", spend_operation_id="s1", at=T0 + timedelta(days=1))
+
+    assert restored == 30
+    assert account.balance(at=T0 + timedelta(days=1)) == 100
+
+
+def test_refund_reusing_another_operation_id_raises_duplicate() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.spend(operation_id="s1", points=30, at=T0)
+    account.spend(operation_id="s2", points=20, at=T0)
+    account.refund(operation_id="r1", spend_operation_id="s1", at=T0)
+
+    with pytest.raises(DuplicateOperationError):
+        account.refund(operation_id="s2", spend_operation_id="s2", at=T0)
+    with pytest.raises(DuplicateOperationError):
+        account.refund(operation_id="r1", spend_operation_id="s2", at=T0)
+
+    assert account.balance(at=T0) == 80
