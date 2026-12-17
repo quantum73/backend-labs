@@ -582,3 +582,69 @@ def test_refund_rejects_naive_datetime() -> None:
 
     with pytest.raises(ValueError, match="timezone-aware"):
         account.refund(operation_id="r1", spend_operation_id="s1", at=T0.replace(tzinfo=None))
+
+
+def test_duplicate_wins_over_invalid_points() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    with pytest.raises(DuplicateOperationError):
+        account.accrue(operation_id="a1", points=0, at=T0)
+
+
+def test_duplicate_wins_over_out_of_order() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0 + timedelta(days=1))
+
+    with pytest.raises(DuplicateOperationError):
+        account.accrue(operation_id="a1", points=101, at=T0)
+
+
+def test_duplicate_wins_over_naive_datetime() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+
+    with pytest.raises(DuplicateOperationError):
+        account.accrue(operation_id="a1", points=101, at=T0.replace(tzinfo=None))
+
+
+def test_invalid_points_win_over_out_of_order() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0 + timedelta(days=1))
+
+    with pytest.raises(InvalidPointsError):
+        account.spend(operation_id="s1", points=0, at=T0)
+
+
+def test_invalid_ttl_wins_over_out_of_order() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0 + timedelta(days=1))
+
+    with pytest.raises(InvalidTtlError):
+        account.accrue(operation_id="a2", points=100, at=T0, ttl_days=0)
+
+
+def test_out_of_order_wins_over_insufficient_points() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0 + timedelta(days=1))
+
+    with pytest.raises(OutOfOrderOperationError):
+        account.spend(operation_id="s1", points=500, at=T0)
+
+
+def test_out_of_order_wins_over_unknown_spend() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0 + timedelta(days=1))
+
+    with pytest.raises(OutOfOrderOperationError):
+        account.refund(operation_id="r1", spend_operation_id="nope", at=T0)
+
+
+def test_out_of_order_wins_over_already_refunded() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.spend(operation_id="s1", points=30, at=T0)
+    account.refund(operation_id="r1", spend_operation_id="s1", at=T0 + timedelta(days=1))
+
+    with pytest.raises(OutOfOrderOperationError):
+        account.refund(operation_id="r2", spend_operation_id="s1", at=T0)
