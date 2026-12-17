@@ -88,6 +88,7 @@ class _Operation:
     kind: str
     args: tuple[int | str, ...]
     allocations: tuple[Allocation, ...] = ()
+    restored: int = 0
 
 
 @dataclass
@@ -155,10 +156,12 @@ class Account:
     def refund(
         self,
         *,
-        operation_id: str,  # noqa: ARG002 — нужен для идемпотентности возврата (R7)
+        operation_id: str,
         spend_operation_id: str,
         at: datetime,
     ) -> int:
+        if (operation := self._replay(operation_id, "refund", (spend_operation_id,))) is not None:
+            return operation.restored
         spend = self._operations.get(spend_operation_id)
         if spend is None or spend.kind != "spend":
             raise UnknownOperationError(spend_operation_id)
@@ -172,6 +175,7 @@ class Account:
                 lot.points += allocation.points
                 restored += allocation.points
         self._refunded.add(spend_operation_id)
+        self._operations[operation_id] = _Operation("refund", (spend_operation_id,), restored=restored)
         return restored
 
     def _lot(self, lot_id: str) -> Lot:
