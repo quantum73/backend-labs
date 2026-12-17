@@ -745,3 +745,27 @@ def test_snapshot_names_lot_balance_remaining() -> None:
 
     assert lot["remaining"] == 70
     assert "points" not in lot
+
+
+def test_account_is_equal_by_customer_not_by_state() -> None:
+    customer_id = uuid.uuid4()
+    account = Account.open(customer_id)
+    account.accrue(operation_id="a1", points=100, at=T0)
+    same_customer = Account.open(customer_id)
+
+    assert account == same_customer
+    assert hash(account) == hash(same_customer)
+    assert account != Account.open(uuid.uuid4())
+
+
+def test_account_repr_hides_operation_history() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="secret-op", points=100, at=T0)
+
+    assert "secret-op" not in repr(account)
+    assert str(account.customer_id) in repr(account)
+
+
+def test_account_internal_state_is_not_a_constructor_argument() -> None:
+    with pytest.raises(TypeError):
+        Account(customer_id=uuid.uuid4(), _lots=[])  # type: ignore[call-arg]
