@@ -251,6 +251,7 @@ class Account:
             "lots": [_lot_to_json(lot) for lot in self._lots],
             "operations": [_operation_to_json(op_id, operation) for op_id, operation in self._operations.items()],
             "refunded": sorted(self._refunded),
+            "last_at": self._last_at.isoformat() if self._last_at is not None else None,
         }
 
     @classmethod
@@ -259,4 +260,6 @@ class Account:
         account._lots = [_lot_from_json(item) for item in snapshot["lots"]]
         account._operations = {item["operation_id"]: _operation_from_json(item) for item in snapshot["operations"]}
         account._refunded = set(snapshot["refunded"])
+        last_at = snapshot["last_at"]
+        account._last_at = datetime.fromisoformat(last_at) if last_at is not None else None
         return account
