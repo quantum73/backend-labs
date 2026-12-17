@@ -702,3 +702,13 @@ def test_snapshot_restores_refunds() -> None:
     with pytest.raises(AlreadyRefundedError):
         restored.refund(operation_id="r2", spend_operation_id="s1", at=T0)
     assert restored.balance(at=T0) == 100
+
+
+def test_snapshot_restores_last_operation_time() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0 + timedelta(days=1))
+
+    restored = _roundtrip(account)
+
+    with pytest.raises(OutOfOrderOperationError):
+        restored.accrue(operation_id="a2", points=100, at=T0)
