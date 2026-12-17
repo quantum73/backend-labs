@@ -437,3 +437,14 @@ def test_refund_of_unknown_spend_raises_unknown_operation() -> None:
 
     with pytest.raises(UnknownOperationError):
         account.refund(operation_id="r1", spend_operation_id="nope", at=T0)
+
+
+def test_refund_returns_spent_points_to_balance() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.spend(operation_id="s1", points=30, at=T0)
+
+    restored = account.refund(operation_id="r1", spend_operation_id="s1", at=T0)
+
+    assert restored == 30
+    assert account.balance(at=T0) == 100
