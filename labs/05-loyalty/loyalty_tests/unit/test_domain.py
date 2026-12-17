@@ -675,3 +675,16 @@ def test_snapshot_restores_lots() -> None:
     for at in (T0, T0 + timedelta(days=30), T0 - timedelta(microseconds=1)):
         assert restored.balance(at=at) == account.balance(at=at)
     assert restored.spend(operation_id="s2", points=40, at=T0) == [Allocation("promo", 30), Allocation("long", 10)]
+
+
+def test_snapshot_restores_operation_history() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    first = account.spend(operation_id="s1", points=30, at=T0)
+
+    restored = _roundtrip(account)
+
+    assert restored.spend(operation_id="s1", points=30, at=T0 + timedelta(days=1)) == first
+    assert restored.balance(at=T0 + timedelta(days=1)) == 70
+    with pytest.raises(DuplicateOperationError):
+        restored.accrue(operation_id="a1", points=101, at=T0 + timedelta(days=1))
