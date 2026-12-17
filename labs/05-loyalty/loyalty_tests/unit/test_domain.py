@@ -480,3 +480,16 @@ def test_second_refund_of_same_spend_raises_already_refunded() -> None:
         account.refund(operation_id="r2", spend_operation_id="s1", at=T0)
 
     assert account.balance(at=T0) == 100
+
+
+def test_refund_after_lot_expired_restores_only_live_share() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="long", points=100, at=T0)
+    account.accrue(operation_id="promo", points=50, at=T0 + timedelta(days=1), ttl_days=30)
+    account.spend(operation_id="s1", points=70, at=T0 + timedelta(days=2))
+    refund_at = T0 + timedelta(days=31)
+
+    restored = account.refund(operation_id="r1", spend_operation_id="s1", at=refund_at)
+
+    assert restored == 20
+    assert account.balance(at=refund_at) == 100
