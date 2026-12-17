@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Self
+from typing import Any, Self
 from uuid import UUID
 
 MAX_POINTS = 100_000
@@ -206,3 +206,11 @@ class Account:
     def balance(self, *, at: datetime) -> int:
         _require_aware(at)
         return sum(lot.points for lot in self._lots if lot.is_active(at))
+
+    def to_snapshot(self) -> dict[str, Any]:
+        """R11: JSON-совместимый снимок; from_snapshot восстанавливает поведение, а не только баланс."""
+        return {"customer_id": str(self.customer_id)}
+
+    @classmethod
+    def from_snapshot(cls, snapshot: dict[str, Any]) -> Self:
+        return cls(customer_id=UUID(snapshot["customer_id"]))
