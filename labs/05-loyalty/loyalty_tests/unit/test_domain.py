@@ -1,3 +1,4 @@
+import json
 import uuid
 from datetime import datetime, timedelta
 
@@ -648,3 +649,16 @@ def test_out_of_order_wins_over_already_refunded() -> None:
 
     with pytest.raises(OutOfOrderOperationError):
         account.refund(operation_id="r2", spend_operation_id="s1", at=T0)
+
+
+def _roundtrip(account: Account) -> Account:
+    return Account.from_snapshot(json.loads(json.dumps(account.to_snapshot())))
+
+
+def test_snapshot_of_new_account_roundtrips_through_json() -> None:
+    account = Account.open(uuid.uuid4())
+
+    restored = _roundtrip(account)
+
+    assert restored.customer_id == account.customer_id
+    assert restored.balance(at=T0) == 0
