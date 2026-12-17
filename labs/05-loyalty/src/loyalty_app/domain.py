@@ -157,7 +157,7 @@ class Account:
         *,
         operation_id: str,  # noqa: ARG002 — нужен для идемпотентности возврата (R7)
         spend_operation_id: str,
-        at: datetime,  # noqa: ARG002 — нужен для сгорания партий к моменту возврата (R5)
+        at: datetime,
     ) -> int:
         spend = self._operations.get(spend_operation_id)
         if spend is None or spend.kind != "spend":
@@ -167,8 +167,10 @@ class Account:
 
         restored = 0
         for allocation in spend.allocations:
-            self._lot(allocation.lot_id).points += allocation.points
-            restored += allocation.points
+            lot = self._lot(allocation.lot_id)
+            if lot.is_active(at):
+                lot.points += allocation.points
+                restored += allocation.points
         self._refunded.add(spend_operation_id)
         return restored
 
