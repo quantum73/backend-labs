@@ -552,3 +552,33 @@ def test_refund_reusing_another_operation_id_raises_duplicate() -> None:
         account.refund(operation_id="r1", spend_operation_id="s2", at=T0)
 
     assert account.balance(at=T0) == 80
+
+
+def test_refund_before_last_operation_raises_out_of_order() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.spend(operation_id="s1", points=30, at=T0 + timedelta(days=2))
+
+    with pytest.raises(OutOfOrderOperationError):
+        account.refund(operation_id="r1", spend_operation_id="s1", at=T0 + timedelta(days=1))
+
+    assert account.balance(at=T0 + timedelta(days=2)) == 70
+
+
+def test_refund_moves_last_operation_time() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.spend(operation_id="s1", points=30, at=T0)
+    account.refund(operation_id="r1", spend_operation_id="s1", at=T0 + timedelta(days=1))
+
+    with pytest.raises(OutOfOrderOperationError):
+        account.accrue(operation_id="a2", points=100, at=T0)
+
+
+def test_refund_rejects_naive_datetime() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.spend(operation_id="s1", points=30, at=T0)
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        account.refund(operation_id="r1", spend_operation_id="s1", at=T0.replace(tzinfo=None))
