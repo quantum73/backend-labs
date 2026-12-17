@@ -712,3 +712,25 @@ def test_snapshot_restores_last_operation_time() -> None:
 
     with pytest.raises(OutOfOrderOperationError):
         restored.accrue(operation_id="a2", points=100, at=T0)
+
+
+def test_snapshot_keeps_accrual_order_of_lots_with_equal_expiry() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="z-first", points=10, at=T0, ttl_days=31)
+    account.accrue(operation_id="a-second", points=10, at=T0 + timedelta(days=1), ttl_days=30)
+
+    restored = _roundtrip(account)
+
+    allocations = restored.spend(operation_id="s1", points=15, at=T0 + timedelta(days=2))
+    assert allocations == [Allocation("z-first", 10), Allocation("a-second", 5)]
+
+
+def test_snapshot_of_restored_account_equals_original() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.accrue(operation_id="promo", points=50, at=T0, ttl_days=30)
+    account.spend(operation_id="s1", points=70, at=T0 + timedelta(days=1))
+    account.refund(operation_id="r1", spend_operation_id="s1", at=T0 + timedelta(days=31))
+    snapshot = account.to_snapshot()
+
+    assert _roundtrip(account).to_snapshot() == snapshot
