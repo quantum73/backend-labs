@@ -11,6 +11,7 @@ from loyalty_app.domain import (
     InvalidPointsError,
     InvalidTtlError,
     OutOfOrderOperationError,
+    UnknownOperationError,
 )
 from loyalty_tests.clocks import T0
 
@@ -429,3 +430,10 @@ def test_accrue_repeat_with_explicit_default_ttl_is_a_repeat() -> None:
     account.accrue(operation_id="a1", points=100, at=T0, ttl_days=365)
 
     assert account.balance(at=T0) == 100
+
+
+def test_refund_of_unknown_spend_raises_unknown_operation() -> None:
+    account = Account.open(uuid.uuid4())
+
+    with pytest.raises(UnknownOperationError):
+        account.refund(operation_id="r1", spend_operation_id="nope", at=T0)
