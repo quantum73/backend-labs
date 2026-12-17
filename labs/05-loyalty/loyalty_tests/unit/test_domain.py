@@ -493,3 +493,14 @@ def test_refund_after_lot_expired_restores_only_live_share() -> None:
 
     assert restored == 20
     assert account.balance(at=refund_at) == 100
+
+
+def test_refund_at_lot_expiry_loses_its_share() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="promo", points=50, at=T0, ttl_days=30)
+    account.spend(operation_id="s1", points=50, at=T0)
+
+    restored = account.refund(operation_id="r1", spend_operation_id="s1", at=T0 + timedelta(days=30))
+
+    assert restored == 0
+    assert account.balance(at=T0 + timedelta(days=30)) == 0
