@@ -688,3 +688,17 @@ def test_snapshot_restores_operation_history() -> None:
     assert restored.balance(at=T0 + timedelta(days=1)) == 70
     with pytest.raises(DuplicateOperationError):
         restored.accrue(operation_id="a1", points=101, at=T0 + timedelta(days=1))
+
+
+def test_snapshot_restores_refunds() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.spend(operation_id="s1", points=30, at=T0)
+    account.refund(operation_id="r1", spend_operation_id="s1", at=T0)
+
+    restored = _roundtrip(account)
+
+    assert restored.refund(operation_id="r1", spend_operation_id="s1", at=T0) == 30
+    with pytest.raises(AlreadyRefundedError):
+        restored.refund(operation_id="r2", spend_operation_id="s1", at=T0)
+    assert restored.balance(at=T0) == 100
