@@ -6,6 +6,7 @@ import pytest
 from loyalty_app.domain import (
     Account,
     Allocation,
+    AlreadyRefundedError,
     DuplicateOperationError,
     InsufficientPointsError,
     InvalidPointsError,
@@ -467,3 +468,15 @@ def test_refund_of_failed_spend_raises_unknown_operation() -> None:
 
     with pytest.raises(UnknownOperationError):
         account.refund(operation_id="r1", spend_operation_id="s1", at=T0)
+
+
+def test_second_refund_of_same_spend_raises_already_refunded() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.spend(operation_id="s1", points=30, at=T0)
+    account.refund(operation_id="r1", spend_operation_id="s1", at=T0)
+
+    with pytest.raises(AlreadyRefundedError):
+        account.refund(operation_id="r2", spend_operation_id="s1", at=T0)
+
+    assert account.balance(at=T0) == 100
