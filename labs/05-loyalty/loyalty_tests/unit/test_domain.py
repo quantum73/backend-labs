@@ -734,3 +734,14 @@ def test_snapshot_of_restored_account_equals_original() -> None:
     snapshot = account.to_snapshot()
 
     assert _roundtrip(account).to_snapshot() == snapshot
+
+
+def test_snapshot_names_lot_balance_remaining() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=100, at=T0)
+    account.spend(operation_id="s1", points=30, at=T0)
+
+    [lot] = account.to_snapshot()["lots"]
+
+    assert lot["remaining"] == 70
+    assert "points" not in lot
