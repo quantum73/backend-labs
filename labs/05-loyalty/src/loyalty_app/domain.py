@@ -75,7 +75,7 @@ class Allocation:
 @dataclass
 class Lot:
     lot_id: str
-    points: int
+    remaining: int
     accrued_at: datetime
     expires_at: datetime
 
@@ -86,7 +86,7 @@ class Lot:
 def _lot_to_json(lot: Lot) -> dict[str, Any]:
     return {
         "lot_id": lot.lot_id,
-        "points": lot.points,
+        "remaining": lot.remaining,
         "accrued_at": lot.accrued_at.isoformat(),
         "expires_at": lot.expires_at.isoformat(),
     }
@@ -95,7 +95,7 @@ def _lot_to_json(lot: Lot) -> dict[str, Any]:
 def _lot_from_json(data: dict[str, Any]) -> Lot:
     return Lot(
         lot_id=data["lot_id"],
-        points=data["points"],
+        remaining=data["remaining"],
         accrued_at=datetime.fromisoformat(data["accrued_at"]),
         expires_at=datetime.fromisoformat(data["expires_at"]),
     )
@@ -156,7 +156,7 @@ class Account:
         _require_aware(at)
         self._check_order(at)
         self._lots.append(
-            Lot(lot_id=operation_id, points=points, accrued_at=at, expires_at=at + timedelta(days=ttl_days))
+            Lot(lot_id=operation_id, remaining=points, accrued_at=at, expires_at=at + timedelta(days=ttl_days))
         )
         self._operations[operation_id] = _Operation("accrue", (points, ttl_days))
         self._last_at = at
@@ -182,8 +182,8 @@ class Account:
         for lot in self._spendable_lots(at):
             if left == 0:
                 break
-            take = min(lot.points, left)
-            lot.points -= take
+            take = min(lot.remaining, left)
+            lot.remaining -= take
             left -= take
             allocations.append(Allocation(lot.lot_id, take))
         self._operations[operation_id] = _Operation("spend", (points,), tuple(allocations))
@@ -211,7 +211,7 @@ class Account:
         for allocation in spend.allocations:
             lot = self._lot(allocation.lot_id)
             if lot.is_active(at):
-                lot.points += allocation.points
+                lot.remaining += allocation.points
                 restored += allocation.points
         self._refunded.add(spend_operation_id)
         self._operations[operation_id] = _Operation("refund", (spend_operation_id,), restored=restored)
@@ -237,12 +237,12 @@ class Account:
 
     def _spendable_lots(self, at: datetime) -> list[Lot]:
         """R4: по возрастанию expires_at, при равенстве - в порядке начисления (sorted устойчив)."""
-        live = (lot for lot in self._lots if lot.points > 0 and lot.is_active(at))
+        live = (lot for lot in self._lots if lot.remaining > 0 and lot.is_active(at))
         return sorted(live, key=lambda lot: lot.expires_at)
 
     def balance(self, *, at: datetime) -> int:
         _require_aware(at)
-        return sum(lot.points for lot in self._lots if lot.is_active(at))
+        return sum(lot.remaining for lot in self._lots if lot.is_active(at))
 
     def to_snapshot(self) -> dict[str, Any]:
         """R11: JSON-совместимый снимок; from_snapshot восстанавливает поведение, а не только баланс."""
