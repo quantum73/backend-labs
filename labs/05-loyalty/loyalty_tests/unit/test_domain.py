@@ -113,7 +113,7 @@ def test_accrue_accepts_ttl_within_range(ttl_days: int) -> None:
     assert account.balance(at=T0 + timedelta(days=ttl_days) - timedelta(microseconds=1)) == 100
 
 
-@pytest.mark.parametrize("ttl_days", [0, 366], ids=["zero", "over-max"])
+@pytest.mark.parametrize("ttl_days", [0, -1, 366], ids=["zero", "negative", "over-max"])
 def test_accrue_rejects_ttl_out_of_range(ttl_days: int) -> None:
     account = Account.open(uuid.uuid4())
 
