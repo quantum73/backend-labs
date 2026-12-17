@@ -152,7 +152,18 @@ class Account:
         spend_operation_id: str,
         at: datetime,  # noqa: ARG002 — нужен для сгорания партий к моменту возврата (R5)
     ) -> int:
-        raise UnknownOperationError(spend_operation_id)
+        spend = self._operations.get(spend_operation_id)
+        if spend is None:
+            raise UnknownOperationError(spend_operation_id)
+
+        restored = 0
+        for allocation in spend.allocations:
+            self._lot(allocation.lot_id).points += allocation.points
+            restored += allocation.points
+        return restored
+
+    def _lot(self, lot_id: str) -> Lot:
+        return next(lot for lot in self._lots if lot.lot_id == lot_id)
 
     def _replay(self, operation_id: str, kind: str, args: tuple[int | str, ...]) -> _Operation | None:
         """R7/R8: тот же id с теми же аргументами - повтор, с другими или другого вида - дубликат."""
