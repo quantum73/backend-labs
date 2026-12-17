@@ -162,6 +162,8 @@ class Account:
     ) -> int:
         if (operation := self._replay(operation_id, "refund", (spend_operation_id,))) is not None:
             return operation.restored
+        _require_aware(at)
+        self._check_order(at)
         spend = self._operations.get(spend_operation_id)
         if spend is None or spend.kind != "spend":
             raise UnknownOperationError(spend_operation_id)
@@ -176,6 +178,7 @@ class Account:
                 restored += allocation.points
         self._refunded.add(spend_operation_id)
         self._operations[operation_id] = _Operation("refund", (spend_operation_id,), restored=restored)
+        self._last_at = at
         return restored
 
     def _lot(self, lot_id: str) -> Lot:
