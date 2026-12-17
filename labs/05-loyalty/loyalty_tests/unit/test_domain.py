@@ -504,3 +504,24 @@ def test_refund_at_lot_expiry_loses_its_share() -> None:
 
     assert restored == 0
     assert account.balance(at=T0 + timedelta(days=30)) == 0
+
+
+def test_refunded_points_expire_with_their_lot() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="promo", points=50, at=T0, ttl_days=30)
+    account.spend(operation_id="s1", points=50, at=T0 + timedelta(days=1))
+
+    account.refund(operation_id="r1", spend_operation_id="s1", at=T0 + timedelta(days=2))
+
+    assert account.balance(at=T0 + timedelta(days=30) - timedelta(microseconds=1)) == 50
+    assert account.balance(at=T0 + timedelta(days=30)) == 0
+
+
+def test_refunded_points_are_spent_again_in_expiry_order() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="long", points=100, at=T0)
+    account.accrue(operation_id="promo", points=50, at=T0, ttl_days=30)
+    account.spend(operation_id="s1", points=70, at=T0)
+    account.refund(operation_id="r1", spend_operation_id="s1", at=T0)
+
+    assert account.spend(operation_id="s2", points=60, at=T0) == [Allocation("promo", 50), Allocation("long", 10)]
