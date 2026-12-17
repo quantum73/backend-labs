@@ -109,6 +109,25 @@ class _Operation:
     restored: int = 0
 
 
+def _operation_to_json(operation_id: str, operation: _Operation) -> dict[str, Any]:
+    return {
+        "operation_id": operation_id,
+        "kind": operation.kind,
+        "args": list(operation.args),
+        "allocations": [[allocation.lot_id, allocation.points] for allocation in operation.allocations],
+        "restored": operation.restored,
+    }
+
+
+def _operation_from_json(data: dict[str, Any]) -> _Operation:
+    return _Operation(
+        kind=data["kind"],
+        args=tuple(data["args"]),
+        allocations=tuple(Allocation(lot_id, points) for lot_id, points in data["allocations"]),
+        restored=data["restored"],
+    )
+
+
 @dataclass
 class Account:
     customer_id: UUID
@@ -230,10 +249,12 @@ class Account:
         return {
             "customer_id": str(self.customer_id),
             "lots": [_lot_to_json(lot) for lot in self._lots],
+            "operations": [_operation_to_json(op_id, operation) for op_id, operation in self._operations.items()],
         }
 
     @classmethod
     def from_snapshot(cls, snapshot: dict[str, Any]) -> Self:
         account = cls(customer_id=UUID(snapshot["customer_id"]))
         account._lots = [_lot_from_json(item) for item in snapshot["lots"]]
+        account._operations = {item["operation_id"]: _operation_from_json(item) for item in snapshot["operations"]}
         return account
