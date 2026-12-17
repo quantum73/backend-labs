@@ -662,3 +662,16 @@ def test_snapshot_of_new_account_roundtrips_through_json() -> None:
 
     assert restored.customer_id == account.customer_id
     assert restored.balance(at=T0) == 0
+
+
+def test_snapshot_restores_lots() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="long", points=100, at=T0)
+    account.accrue(operation_id="promo", points=50, at=T0, ttl_days=30)
+    account.spend(operation_id="s1", points=20, at=T0)
+
+    restored = _roundtrip(account)
+
+    for at in (T0, T0 + timedelta(days=30), T0 - timedelta(microseconds=1)):
+        assert restored.balance(at=at) == account.balance(at=at)
+    assert restored.spend(operation_id="s2", points=40, at=T0) == [Allocation("promo", 30), Allocation("long", 10)]
