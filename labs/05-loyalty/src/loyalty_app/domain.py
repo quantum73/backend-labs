@@ -250,6 +250,7 @@ class Account:
             "customer_id": str(self.customer_id),
             "lots": [_lot_to_json(lot) for lot in self._lots],
             "operations": [_operation_to_json(op_id, operation) for op_id, operation in self._operations.items()],
+            "refunded": sorted(self._refunded),
         }
 
     @classmethod
@@ -257,4 +258,5 @@ class Account:
         account = cls(customer_id=UUID(snapshot["customer_id"]))
         account._lots = [_lot_from_json(item) for item in snapshot["lots"]]
         account._operations = {item["operation_id"]: _operation_from_json(item) for item in snapshot["operations"]}
+        account._refunded = set(snapshot["refunded"])
         return account
