@@ -36,6 +36,12 @@ class DuplicateOperationError(DomainError):
         self.operation_id = operation_id
 
 
+class UnknownOperationError(DomainError):
+    def __init__(self, operation_id: str) -> None:
+        super().__init__(f"operation {operation_id!r} is not an applied spend")
+        self.operation_id = operation_id
+
+
 class OutOfOrderOperationError(DomainError):
     def __init__(self, *, at: datetime, last_at: datetime) -> None:
         super().__init__(f"operation at {at.isoformat()} is earlier than the last one at {last_at.isoformat()}")
@@ -138,6 +144,15 @@ class Account:
         self._operations[operation_id] = _Operation("spend", (points,), tuple(allocations))
         self._last_at = at
         return allocations
+
+    def refund(
+        self,
+        *,
+        operation_id: str,  # noqa: ARG002 — нужен для идемпотентности возврата (R7)
+        spend_operation_id: str,
+        at: datetime,  # noqa: ARG002 — нужен для сгорания партий к моменту возврата (R5)
+    ) -> int:
+        raise UnknownOperationError(spend_operation_id)
 
     def _replay(self, operation_id: str, kind: str, args: tuple[int | str, ...]) -> _Operation | None:
         """R7/R8: тот же id с теми же аргументами - повтор, с другими или другого вида - дубликат."""
