@@ -27,13 +27,13 @@ def test_z1_days_until_expiry() -> None:
 
 
 def test_z2_promo_rate() -> None:
-    zoo.configure(bonus_rate=5)
+    settings = zoo.configure(zoo.Settings(), bonus_rate=5)
 
-    assert zoo.bonus_rate() == 5
+    assert zoo.bonus_rate(settings) == 5
 
 
 def test_z2_default_rate() -> None:
-    assert zoo.bonus_rate() == 1
+    assert zoo.bonus_rate(zoo.Settings()) == 1
 
 
 def test_z3_accrual_publishes_one_event() -> None:

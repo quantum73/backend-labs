@@ -5,7 +5,7 @@
 
 import asyncio
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 # --- Z1 ---
@@ -22,16 +22,22 @@ def days_until_expiry(expires_on: date, *, today: date) -> int:
 
 # --- Z2 ---
 
-_settings: dict[str, int] = {}
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    """Настройки начисления. Неизменяемые и передаются явно: общего состояния между вызовами нет."""
+
+    bonus_rate: int = 1
 
 
-def configure(**overrides: int) -> None:
-    _settings.update(overrides)
+def configure(settings: Settings, **overrides: int) -> Settings:
+    """Новые настройки с переопределёнными значениями; исходные не меняются."""
+    return replace(settings, **overrides)
 
 
-def bonus_rate() -> int:
+def bonus_rate(settings: Settings) -> int:
     """Сколько баллов начислять за рубль покупки."""
-    return _settings.get("bonus_rate", 1)
+    return settings.bonus_rate
 
 
 # --- Z3 ---
