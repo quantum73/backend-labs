@@ -57,7 +57,7 @@ class OutOfOrderOperationError(DomainError):
 
 def _require_aware(at: datetime) -> None:
     """naive datetime - ошибка вызывающего кода, а не правило домена: не приводим к UTC молча."""
-    if at.tzinfo is None or at.utcoffset() is None:
+    if at.utcoffset() is None:  # None и без tzinfo, и у tzinfo без смещения
         raise ValueError(f"`at` must be timezone-aware, got {at.isoformat()}")
 
 
