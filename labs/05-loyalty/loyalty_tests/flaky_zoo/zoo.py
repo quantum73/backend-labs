@@ -5,7 +5,7 @@
 
 import asyncio
 import random
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 
 # --- Z1 ---
@@ -49,8 +49,11 @@ class Event:
     customer: str
 
 
+@dataclass
 class InMemoryEventBus:
-    published: list[Event] = []  # noqa: RUF012
+    """Шина в памяти: у каждого экземпляра свой список событий."""
+
+    published: list[Event] = field(default_factory=list)
 
     def publish(self, event: Event) -> None:
         self.published.append(event)
