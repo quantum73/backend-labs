@@ -478,7 +478,7 @@ def test_refund_of_unknown_spend_raises_unknown_operation() -> None:
     with pytest.raises(UnknownOperationError) as err:
         account.refund(operation_id="r1", spend_operation_id="nope", at=T0)
 
-    assert err.value.operation_id == "nope"  # называет списание, которое пытались вернуть, а не сам возврат
+    assert err.value.spend_operation_id == "nope"
 
 
 def test_refund_returns_spent_points_to_balance() -> None:
