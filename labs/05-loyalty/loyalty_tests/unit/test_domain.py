@@ -221,6 +221,17 @@ def test_spend_skips_emptied_lots() -> None:
     assert allocations == [Allocation("a2", 5)]
 
 
+def test_last_point_of_a_lot_is_spendable() -> None:
+    account = Account.open(uuid.uuid4())
+    account.accrue(operation_id="a1", points=10, at=T0)
+    account.spend(operation_id="s1", points=9, at=T0)
+
+    allocations = account.spend(operation_id="s2", points=1, at=T0)
+
+    assert allocations == [Allocation("a1", 1)]
+    assert account.balance(at=T0) == 0
+
+
 def test_spend_more_than_balance_raises_insufficient() -> None:
     account = Account.open(uuid.uuid4())
     account.accrue(operation_id="a1", points=100, at=T0)
