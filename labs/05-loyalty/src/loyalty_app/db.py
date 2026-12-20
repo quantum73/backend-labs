@@ -22,7 +22,7 @@ accounts = Table(
 class SqlAccountRepository:
     conn: AsyncConnection
 
-    async def get(self, *, customer_id: UUID) -> Account | None:
+    async def get(self, customer_id: UUID) -> Account | None:
         state: dict[str, Any] | None = (
             await self.conn.execute(select(accounts.c.state).where(accounts.c.customer_id == customer_id))
         ).scalar_one_or_none()
@@ -31,7 +31,7 @@ class SqlAccountRepository:
 
         return Account.from_snapshot(state)
 
-    async def lock(self, *, customer_id: UUID) -> Account:
+    async def lock(self, customer_id: UUID) -> Account:
         snapshot = Account.open(customer_id).to_snapshot()
         insert_stmt = (
             insert(accounts)
@@ -47,7 +47,7 @@ class SqlAccountRepository:
         ).scalar_one()
         return Account.from_snapshot(state)
 
-    async def save(self, *, account: Account) -> None:
+    async def save(self, account: Account) -> None:
         snapshot = account.to_snapshot()
         await self.conn.execute(
             update(accounts).where(accounts.c.customer_id == account.customer_id).values(state=snapshot)
