@@ -91,13 +91,17 @@ class BackgroundSync:
 
 
 def tier_badges(points: int) -> list[str]:
-    """Значки уровня для витрины."""
-    badges = {"member"}
+    """Значки уровня для витрины, от младшего к старшему.
+
+    Порядок — часть контракта: витрина рисует значки как есть. Поэтому список, а не множество:
+    порядок обхода `set` строк зависит от `PYTHONHASHSEED`.
+    """
+    badges = ["member"]
     if points >= 1_000:
-        badges.add("silver")
+        badges.append("silver")
     if points >= 10_000:
-        badges.add("gold")
-    return list(badges)
+        badges.append("gold")
+    return badges
 
 
 # --- Z6 ---
