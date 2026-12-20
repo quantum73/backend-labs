@@ -11,9 +11,13 @@ from datetime import date
 # --- Z1 ---
 
 
-def days_until_expiry(expires_on: date) -> int:
-    """Сколько дней до сгорания партии."""
-    return (expires_on - date.today()).days  # noqa: DTZ011
+def days_until_expiry(expires_on: date, *, today: date) -> int:
+    """
+    Сколько дней до сгорания партии.
+    "Сегодня" передаёт вызывающий код. Только он знает, в каком поясе считать.
+    Функция не читает часы и пояс процесса, поэтому результат не зависит от `TZ` и момента запуска.
+    """
+    return (expires_on - today).days
 
 
 # --- Z2 ---

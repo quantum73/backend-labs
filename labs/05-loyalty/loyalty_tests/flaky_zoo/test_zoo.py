@@ -7,7 +7,7 @@
 import asyncio
 import os
 import random
-from datetime import UTC, datetime, timedelta
+from datetime import date
 
 import pytest
 
@@ -17,9 +17,13 @@ pytestmark = pytest.mark.skipif(not os.environ.get("FLAKY_ZOO"), reason="зоо�
 
 
 def test_z1_days_until_expiry() -> None:
-    expires_on = datetime.now(UTC).date() + timedelta(days=3)
-
-    assert zoo.days_until_expiry(expires_on) == 3
+    assert (
+        zoo.days_until_expiry(
+            expires_on=date(2027, 1, 2),
+            today=date(2026, 12, 30),
+        )
+        == 3
+    )
 
 
 def test_z2_promo_rate() -> None:
