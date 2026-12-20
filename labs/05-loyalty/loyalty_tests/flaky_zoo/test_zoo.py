@@ -1,18 +1,14 @@
 """
-Зоопарк нестабильных тестов (часть 3). В обычном прогоне пропускаются: запуск — FLAKY_ZOO=1.
-Задача: для каждого теста найти команду, которая роняет его стабильно, назвать причину и починить её.
-Повторный запуск упавших тестов (rerun) — не починка.
+Бывший зоопарк нестабильных тестов (часть 3). Каждый тест когда-то падал через раз; теперь это обычные тесты.
+Рецепты воспроизведения, причины и починки — в описании PR лабы 5.
 """
 
 import asyncio
-import os
 from datetime import date
 
 import pytest
 
 from loyalty_tests.flaky_zoo import zoo
-
-pytestmark = pytest.mark.skipif(not os.environ.get("FLAKY_ZOO"), reason="зоопарк нестабильных тестов: FLAKY_ZOO=1")
 
 
 def test_z1_days_until_expiry() -> None:
