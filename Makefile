@@ -1,4 +1,4 @@
-.PHONY: install fmt lint typecheck test check pre-pr openapi
+.PHONY: install fmt lint typecheck test check pre-pr openapi mutation
 
 install:
 	uv sync --all-packages
