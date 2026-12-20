@@ -100,8 +100,10 @@ def test_accrue_accepts_points_within_range(points: int) -> None:
 def test_accrue_rejects_points_out_of_range(points: int) -> None:
     account = Account.open(uuid.uuid4())
 
-    with pytest.raises(InvalidPointsError):
+    with pytest.raises(InvalidPointsError) as err:
         account.accrue(operation_id="a1", points=points, at=T0)
+
+    assert err.value.points == points
 
 
 @pytest.mark.parametrize("ttl_days", [1, 365], ids=["min", "max"])
@@ -117,8 +119,10 @@ def test_accrue_accepts_ttl_within_range(ttl_days: int) -> None:
 def test_accrue_rejects_ttl_out_of_range(ttl_days: int) -> None:
     account = Account.open(uuid.uuid4())
 
-    with pytest.raises(InvalidTtlError):
+    with pytest.raises(InvalidTtlError) as err:
         account.accrue(operation_id="a1", points=100, at=T0, ttl_days=ttl_days)
+
+    assert err.value.ttl_days == ttl_days
 
 
 @pytest.mark.parametrize(
@@ -295,8 +299,10 @@ def test_accrue_before_last_operation_raises_out_of_order() -> None:
     account = Account.open(uuid.uuid4())
     account.accrue(operation_id="a1", points=100, at=T0 + timedelta(days=1))
 
-    with pytest.raises(OutOfOrderOperationError):
+    with pytest.raises(OutOfOrderOperationError) as err:
         account.accrue(operation_id="a2", points=100, at=T0)
+
+    assert (err.value.at, err.value.last_at) == (T0, T0 + timedelta(days=1))
 
     assert account.balance(at=T0 + timedelta(days=1)) == 100
 
@@ -379,9 +385,10 @@ def test_accrue_with_same_id_and_other_arguments_raises_duplicate(kwargs: dict[s
     account = Account.open(uuid.uuid4())
     account.accrue(operation_id="a1", points=100, at=T0)
 
-    with pytest.raises(DuplicateOperationError):
+    with pytest.raises(DuplicateOperationError) as err:
         account.accrue(operation_id="a1", at=T0, **kwargs)
 
+    assert err.value.operation_id == "a1"
     assert account.balance(at=T0) == 100
 
 
@@ -437,8 +444,10 @@ def test_accrue_repeat_with_explicit_default_ttl_is_a_repeat() -> None:
 def test_refund_of_unknown_spend_raises_unknown_operation() -> None:
     account = Account.open(uuid.uuid4())
 
-    with pytest.raises(UnknownOperationError):
+    with pytest.raises(UnknownOperationError) as err:
         account.refund(operation_id="r1", spend_operation_id="nope", at=T0)
+
+    assert err.value.operation_id == "nope"  # называет списание, которое пытались вернуть, а не сам возврат
 
 
 def test_refund_returns_spent_points_to_balance() -> None:
@@ -477,9 +486,10 @@ def test_second_refund_of_same_spend_raises_already_refunded() -> None:
     account.spend(operation_id="s1", points=30, at=T0)
     account.refund(operation_id="r1", spend_operation_id="s1", at=T0)
 
-    with pytest.raises(AlreadyRefundedError):
+    with pytest.raises(AlreadyRefundedError) as err:
         account.refund(operation_id="r2", spend_operation_id="s1", at=T0)
 
+    assert err.value.spend_operation_id == "s1"
     assert account.balance(at=T0) == 100
 
 
