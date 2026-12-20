@@ -6,13 +6,18 @@ dev = [
     "asgi-lifespan>=2.1.0",
     "hypothesis>=6.170.35",
     "import-linter>=2.17",
+    "mutmut>=3.10.0",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
     "pytest-randomly>=5.1.0",
+    "pytest-repeat>=0.9.4",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.17.6",
     "testcontainers[postgres]>=4.15.0",
+    "time-machine>=3.6.0",
 ]
 
 [tool.ruff]
@@ -56,6 +61,7 @@ ignore = [
 "**/scripts/**" = ["T201"]   # print - это результат скрипта
 "labs/02-aggregator/src/aggregator_app/legacy.py" = ["ALL"] # эталон "как было", не линтим
 "**/checkout_tests/**" = ["S101", "PLR2004", "ARG", "S311"]   # тесты лабы 4: пакет не tests (см. lab.md)
+"**/loyalty_tests/**" = ["S101", "PLR2004", "ARG", "S311"] # тесты лабы 5
 
 [tool.ruff.lint.isort]
 known-first-party = [
@@ -64,6 +70,7 @@ known-first-party = [
   "aggregator_app",
   "orders_app",
   "checkout_app",
+  "loyalty_app",
 ]
 
 [tool.ruff.format]
@@ -88,6 +95,7 @@ pythonVersion = "3.14"
 [tool.pytest.ini_options]
 testpaths = ["libs", "labs"]
 addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-ra"]
+norecursedirs = [".*", "build", "dist", "venv", "node_modules", "mutants"]
 xfail_strict = true
 filterwarnings = ["error"]   # DeprecationWarning из зависимостей видны сразу, а не после апгрейда
 asyncio_mode = "strict"
