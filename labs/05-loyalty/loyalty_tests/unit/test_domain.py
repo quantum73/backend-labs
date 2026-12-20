@@ -1,6 +1,6 @@
 import json
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 
 import pytest
 
@@ -150,6 +150,26 @@ def test_balance_rejects_naive_datetime() -> None:
 
     with pytest.raises(ValueError, match="timezone-aware"):
         account.balance(at=T0.replace(tzinfo=None))
+
+
+class _NoOffset(tzinfo):
+    """tzinfo есть, а смещения нет: по определению Python такой datetime - naive."""
+
+    def utcoffset(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def dst(self, dt: datetime | None) -> timedelta | None:
+        return None
+
+    def tzname(self, dt: datetime | None) -> str | None:
+        return None
+
+
+def test_tzinfo_without_offset_counts_as_naive() -> None:
+    account = Account.open(uuid.uuid4())
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        account.accrue(operation_id="a1", points=100, at=T0.replace(tzinfo=_NoOffset()))
 
 
 def test_spend_reduces_balance() -> None:
