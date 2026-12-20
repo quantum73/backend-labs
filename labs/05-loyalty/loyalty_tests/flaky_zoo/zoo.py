@@ -6,7 +6,7 @@
 
 import asyncio
 import random
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 
 # --- Z1 ---
@@ -26,14 +26,12 @@ def days_until_expiry(expires_on: date, *, today: date) -> int:
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    """Настройки начисления. Неизменяемые и передаются явно: общего состояния между вызовами нет."""
+    """Настройки начисления. Неизменяемые и передаются явно: общего состояния между вызовами нет.
+
+    Переопределение — `dataclasses.replace(settings, bonus_rate=5)`: mypy проверяет имена полей.
+    """
 
     bonus_rate: int = 1
-
-
-def configure(settings: Settings, **overrides: int) -> Settings:
-    """Новые настройки с переопределёнными значениями; исходные не меняются."""
-    return replace(settings, **overrides)
 
 
 def bonus_rate(settings: Settings) -> int:

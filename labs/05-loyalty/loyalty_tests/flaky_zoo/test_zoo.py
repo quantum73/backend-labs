@@ -4,6 +4,7 @@
 """
 
 import asyncio
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -22,7 +23,7 @@ def test_z1_days_until_expiry() -> None:
 
 
 def test_z2_promo_rate() -> None:
-    settings = zoo.configure(zoo.Settings(), bonus_rate=5)
+    settings = replace(zoo.Settings(), bonus_rate=5)
 
     assert zoo.bonus_rate(settings) == 5
 
