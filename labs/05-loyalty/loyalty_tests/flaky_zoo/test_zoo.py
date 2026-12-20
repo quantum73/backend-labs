@@ -49,7 +49,7 @@ async def test_z4_background_sync_finishes() -> None:
     sync = zoo.BackgroundSync()
 
     sync.start()
-    await asyncio.sleep(0.01)
+    await asyncio.wait_for(sync.wait(), timeout=1)  # таймаут — защита от зависания, а не синхронизация
 
     assert sync.synced
 

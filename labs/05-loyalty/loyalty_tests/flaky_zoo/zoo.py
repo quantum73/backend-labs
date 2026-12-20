@@ -76,6 +76,12 @@ class BackgroundSync:
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
 
+    async def wait(self) -> None:
+        """Дождаться конца синхронизации: ждать нужно событие, а не угаданное время."""
+        if self._task is None:
+            raise RuntimeError("sync is not started")
+        await self._task
+
     async def _run(self) -> None:
         await asyncio.sleep(random.uniform(0, 0.02))
         self.synced = True
