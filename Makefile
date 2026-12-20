@@ -28,3 +28,6 @@ openapi:
 
 check: lint typecheck test
 pre-pr: fmt lint typecheck openapi
+
+mutation:
+	cd labs/05-loyalty && uv run mutmut run; uv run mutmut results

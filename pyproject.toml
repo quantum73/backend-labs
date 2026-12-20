@@ -94,6 +94,7 @@ pythonVersion = "3.14"
 [tool.pytest.ini_options]
 testpaths = ["libs", "labs"]
 addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-ra"]
+norecursedirs = [".*", "build", "dist", "venv", "node_modules", "mutants"]
 xfail_strict = true
 filterwarnings = ["error"]   # DeprecationWarning из зависимостей видны сразу, а не после апгрейда
 asyncio_mode = "strict"
