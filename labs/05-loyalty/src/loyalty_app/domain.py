@@ -37,9 +37,9 @@ class DuplicateOperationError(DomainError):
 
 
 class UnknownOperationError(DomainError):
-    def __init__(self, operation_id: str) -> None:
-        super().__init__(f"operation {operation_id!r} is not an applied spend")
-        self.operation_id = operation_id
+    def __init__(self, spend_operation_id: str) -> None:
+        super().__init__(f"operation {spend_operation_id!r} is not an applied spend")
+        self.spend_operation_id = spend_operation_id
 
 
 class AlreadyRefundedError(DomainError):
