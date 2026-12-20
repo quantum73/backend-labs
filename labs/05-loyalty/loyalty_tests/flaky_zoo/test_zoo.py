@@ -6,7 +6,6 @@
 
 import asyncio
 import os
-import random
 from datetime import date
 
 import pytest
@@ -58,7 +57,20 @@ def test_z5_gold_badges() -> None:
     assert zoo.tier_badges(15_000) == ["member", "silver", "gold"]
 
 
-def test_z6_total_accrual() -> None:
-    purchases = [random.randint(0, 50) * 10_000 for _ in range(10)]
+@pytest.mark.parametrize(
+    ("purchases", "points"),
+    [
+        ([], 0),
+        ([9_999], 0),  # 99,99 ₽ — меньше полных 100 рублей
+        ([10_000], 1),
+        ([10_000, 19_999, 25_050], 4),  # 1 + 1 + 2: остаток каждой покупки отбрасывается
+    ],
+)
+def test_z6_total_accrual(purchases: list[int], points: int) -> None:
+    assert zoo.total_accrual(purchases) == points
 
-    assert zoo.total_accrual(purchases) == sum(p // 10_000 for p in purchases)
+
+@pytest.mark.parametrize("amount", [0, -10_000])
+def test_z6_non_positive_purchase_is_rejected(amount: int) -> None:
+    with pytest.raises(ValueError, match="positive"):
+        zoo.total_accrual([10_000, amount])
