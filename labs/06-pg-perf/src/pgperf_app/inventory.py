@@ -1,0 +1,97 @@
+"""Остатки на складах и промо-бюджеты (части 3–4).
+
+Код написан «как обычно пишут»: прочитать → проверить в Python → записать. На одном запросе за раз он верен.
+Под конкурентной нагрузкой — нет. Найти, доказать тестом и починить — задача частей 3 и 4.
+"""
+
+from collections.abc import Awaitable, Callable
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+
+class OutOfStockError(Exception):
+    def __init__(self, stock_id: int, requested: int) -> None:
+        super().__init__(f"stock {stock_id}: not enough to reserve {requested}")
+        self.stock_id = stock_id
+        self.requested = requested
+
+
+class PromoBudgetExceededError(Exception):
+    def __init__(self, seller_id: int, amount_kopecks: int) -> None:
+        super().__init__(f"seller {seller_id}: promo budget does not cover {amount_kopecks}")
+        self.seller_id = seller_id
+        self.amount_kopecks = amount_kopecks
+
+
+# --- Часть 3. Резерв остатка ---
+
+type ReserveFn = Callable[[AsyncEngine, int, int], Awaitable[int]]
+
+
+async def reserve_naive(engine: AsyncEngine, stock_id: int, qty: int) -> int:
+    """Списать `qty` с остатка; вернуть новый остаток. Не хватает — OutOfStockError, остаток не меняется."""
+    async with engine.begin() as conn:
+        quantity: int = (
+            await conn.execute(text("SELECT quantity FROM stock WHERE id = :id"), {"id": stock_id})
+        ).scalar_one()
+        if quantity < qty:
+            raise OutOfStockError(stock_id, qty)
+        new_quantity = quantity - qty
+        await conn.execute(
+            text("UPDATE stock SET quantity = :quantity WHERE id = :id"), {"quantity": new_quantity, "id": stock_id}
+        )
+        return new_quantity
+
+
+# Стратегии для `uv run pgperf contention --strategy <имя>`. Свои добавляй сюда же (часть 3).
+RESERVE_STRATEGIES: dict[str, ReserveFn] = {
+    "naive": reserve_naive,
+}
+
+# Резерв, которым пользуется приложение (и приёмочные тесты).
+reserve: ReserveFn = reserve_naive
+
+
+# --- Часть 3. Промо-бюджет продавца ---
+
+
+async def spend_promo(engine: AsyncEngine, seller_id: int, order_id: int, amount_kopecks: int) -> None:
+    """Оплатить часть заказа из промо-бюджета продавца. Сумма всех трат не должна превысить бюджет."""
+    async with engine.begin() as conn:
+        budget = (
+            await conn.execute(
+                text("SELECT budget_kopecks FROM promo_budgets WHERE seller_id = :seller_id"), {"seller_id": seller_id}
+            )
+        ).scalar_one()
+        spent = (
+            await conn.execute(
+                text("SELECT coalesce(sum(amount_kopecks), 0) FROM promo_spends WHERE seller_id = :seller_id"),
+                {"seller_id": seller_id},
+            )
+        ).scalar_one()
+        if spent + amount_kopecks > budget:
+            raise PromoBudgetExceededError(seller_id, amount_kopecks)
+        await conn.execute(
+            text(
+                "INSERT INTO promo_spends (seller_id, order_id, amount_kopecks) VALUES (:seller_id, :order_id, :amount)"
+            ),
+            {"seller_id": seller_id, "order_id": order_id, "amount": amount_kopecks},
+        )
+
+
+# --- Часть 4. Перемещение остатка между складами ---
+
+
+async def transfer(engine: AsyncEngine, from_stock_id: int, to_stock_id: int, qty: int) -> None:
+    """Переместить `qty` единиц с одного склада на другой атомарно. Не хватает — OutOfStockError."""
+    async with engine.begin() as conn:
+        taken = await conn.execute(
+            text("UPDATE stock SET quantity = quantity - :qty WHERE id = :id AND quantity >= :qty RETURNING id"),
+            {"qty": qty, "id": from_stock_id},
+        )
+        if taken.first() is None:
+            raise OutOfStockError(from_stock_id, qty)
+        await conn.execute(
+            text("UPDATE stock SET quantity = quantity + :qty WHERE id = :id"), {"qty": qty, "id": to_stock_id}
+        )

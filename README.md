@@ -38,6 +38,7 @@ backend-labs/
 | 03 | [`labs/03-orders`](labs/03-orders) | HTTP API заказов: FastAPI и PostgreSQL, Problem Details, идемпотентность, курсорная пагинация. Подробнее в [README](labs/03-orders/README.md) | `orders-app` |
 | 04 | [`labs/04-checkout`](labs/04-checkout) | Разложение «толстого» сервиса оформления заказов к гексагональной архитектуре: домен, сценарии на портах, адаптеры, атомарные остатки и версия заказа. Подробнее в [README](labs/04-checkout/README.md) | `checkout-app` |
 | 05 | [`labs/05-loyalty`](labs/05-loyalty) | Запуск программы лояльности - сервис баллов: TDD, Testcontainers, нестабильные тесты, мутанты | `loyalty-app` |
+| 06 | [`labs/06-pg-perf`](labs/06-pg-perf) | Маркетплейс на 10M заказов - оптимизация БД запросов | `pgperf-app` |
 
 Общий код всех лаб лежит в [`libs/labkit`](libs/labkit): базовые настройки (`env`, `log_level`, `log_json`) и `configure_logging` с маскированием секретов.
 
