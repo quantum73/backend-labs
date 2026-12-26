@@ -14,7 +14,7 @@ also_copy = ["loyalty_tests"]
 pytest_add_cli_args_test_selection = ["loyalty_tests/acceptance/test_domain.py", "loyalty_tests/unit"]
 
 [build-system]
-requires = ["uv_build>=0.13.10,<0.14.0"]
+requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [tool.uv.sources]
