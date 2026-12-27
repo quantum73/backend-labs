@@ -155,6 +155,13 @@ async def test_admin_feed_rejects_foreign_cursor(engine: AsyncEngine, cursor: st
             await queries.admin_feed(conn, cursor=cursor)
 
 
+@pytest.mark.parametrize("limit", [0, -1])
+async def test_admin_feed_rejects_limit_below_one(engine: AsyncEngine, limit: int) -> None:
+    async with engine.connect() as conn:
+        with pytest.raises(ValueError, match="limit must be at least 1"):
+            await queries.admin_feed(conn, limit=limit)
+
+
 async def test_feed_cursors_for_benchmark_start_pages_at_given_depth(engine: AsyncEngine) -> None:
     async with engine.connect() as conn:
         expected = await _oracle_feed_ids(conn)

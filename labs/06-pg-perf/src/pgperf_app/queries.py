@@ -171,6 +171,8 @@ def _decode_cursor(cursor: str) -> tuple[datetime, int]:
 
 async def admin_feed(conn: AsyncConnection, *, limit: int = 50, cursor: str | None = None) -> FeedPage:
     """Страница ленты. Курсор непрозрачный: клиент только передаёт обратно `next_cursor`."""
+    if limit < 1:
+        raise ValueError(f"limit must be at least 1, got {limit}")
     if cursor is None:
         result = await conn.execute(Q4_FEED_FIRST, {"limit": limit + 1})
     else:
