@@ -315,5 +315,7 @@ async def write_bench(engine: AsyncEngine, *, rows: int) -> WriteReport:
         await tx.rollback()
     async with engine.connect() as conn:
         autocommit = await conn.execution_options(isolation_level="AUTOCOMMIT")
-        await autocommit.execute(text("VACUUM orders"))  # убрать откаченные версии строк, чтобы прогоны были сравнимы
+        # Убрать откаченные версии, чтобы прогоны были сравнимы. INDEX_CLEANUP ON обязателен: мёртвых версий меньше
+        # чем на 2% страниц, и обычный VACUUM оставил бы ссылки на них в индексах (§5 теории).
+        await autocommit.execute(text("VACUUM (INDEX_CLEANUP ON) orders"))
     return WriteReport(rows, elapsed, int(wal_bytes), indexes)
