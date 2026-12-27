@@ -9,6 +9,8 @@ SET lock_timeout = '5s';
 CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_orders_customer_id_and_created_at_and_id ON orders (customer_id, created_at, id);
 -- Создаём частичный индекс для Q2 (часть 1.3): работает, пока в запросе литерал status = 'paid', а не параметр
 CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_orders_sellers_paid_queue ON orders (seller_id, created_at, id) WHERE status = 'paid';
+-- Создаём покрывающий индекс для Q3 (часть 1.4): поле id нужно для Q5
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_orders_seller_id_and_created_at_with_total_kopecks ON orders (seller_id, created_at, id) INCLUDE (total_kopecks);
 
 -- Проверка в конце файла: новые индексы добавлять выше.
 -- Упавший CREATE INDEX CONCURRENTLY оставляет невалидный индекс, а IF NOT EXISTS при повторе его молча пропускает.
