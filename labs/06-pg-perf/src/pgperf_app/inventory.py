@@ -44,13 +44,56 @@ async def reserve_naive(engine: AsyncEngine, stock_id: int, qty: int) -> int:
         return new_quantity
 
 
+async def reserve_atomic(engine: AsyncEngine, stock_id: int, qty: int) -> int:
+    """
+    Проверка и списание одной командой.
+    После ожидания блокировки UPDATE сверяет WHERE со свежей версией строки.
+    Неизвестный `stock_id` - тоже OutOfStockError: по пустому ответу его не отличить от нехватки.
+    """
+    async with engine.begin() as conn:
+        new_quantity: int | None = (
+            await conn.execute(
+                text(
+                    "UPDATE stock SET quantity = quantity - :qty WHERE id = :id AND quantity >= :qty RETURNING quantity"
+                ),
+                {"qty": qty, "id": stock_id},
+            )
+        ).scalar_one_or_none()
+        if new_quantity is None:
+            raise OutOfStockError(stock_id, qty)
+
+        return new_quantity
+
+
+async def reserve_locked(engine: AsyncEngine, stock_id: int, qty: int) -> int:
+    """Строка заблокирована с чтения до коммита - остальные ждут на SELECT и читают уже новый остаток."""
+    async with engine.begin() as conn:
+        quantity: int = (
+            await conn.execute(
+                text("SELECT quantity FROM stock WHERE id = :id FOR NO KEY UPDATE"),
+                {"id": stock_id},
+            )
+        ).scalar_one()
+        if quantity < qty:
+            raise OutOfStockError(stock_id, qty)
+
+        new_quantity = quantity - qty
+        await conn.execute(
+            text("UPDATE stock SET quantity = :quantity WHERE id = :id"),
+            {"quantity": new_quantity, "id": stock_id},
+        )
+        return new_quantity
+
+
 # Стратегии для `uv run pgperf contention --strategy <имя>`. Свои добавляй сюда же (часть 3).
 RESERVE_STRATEGIES: dict[str, ReserveFn] = {
     "naive": reserve_naive,
+    "atomic": reserve_atomic,
+    "locked": reserve_locked,
 }
 
 # Резерв, которым пользуется приложение (и приёмочные тесты).
-reserve: ReserveFn = reserve_naive
+reserve: ReserveFn = reserve_atomic
 
 
 # --- Часть 3. Промо-бюджет продавца ---
