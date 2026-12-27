@@ -5,7 +5,6 @@
 """
 
 import base64
-import binascii
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -150,7 +149,7 @@ def _decode_cursor(cursor: str) -> tuple[datetime, int]:
     """Позиция (created_at, id). Всё, что не выдавал `_encode_cursor`, — `InvalidCursorError`, а не ошибка драйвера."""
     try:
         payload = json.loads(base64.urlsafe_b64decode(cursor.encode()))
-    except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:  # ValueError: не base64, не UTF-8, не JSON, слишком длинное число
         raise InvalidCursorError(cursor) from exc
     if not isinstance(payload, dict) or payload.get("v") != _CURSOR_VERSION:
         raise InvalidCursorError(cursor)
