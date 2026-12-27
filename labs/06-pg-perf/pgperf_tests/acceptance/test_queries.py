@@ -125,7 +125,6 @@ async def test_admin_feed_items_carry_order_fields(engine: AsyncEngine) -> None:
         assert got == expected
 
 
-@pytest.mark.xfail(reason="часть 2: курсор-смещение сдвигается от новых заказов — сними маркер, когда починишь")
 async def test_admin_feed_does_not_repeat_rows_when_new_orders_arrive(engine: AsyncEngine) -> None:
     async with engine.connect() as conn:  # одна транзакция, в конце откат: другие тесты новых заказов не увидят
         expected = (await _oracle_feed_ids(conn))[:100]

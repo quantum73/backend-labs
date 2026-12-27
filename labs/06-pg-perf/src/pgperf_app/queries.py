@@ -9,7 +9,7 @@ import binascii
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -111,49 +111,91 @@ class FeedPage:
     next_cursor: str | None  # None — это последняя страница
 
 
-Q4_ADMIN_FEED = text("""
+Q4_FEED_FIRST = text("""
     SELECT id, customer_id, seller_id, status, created_at, total_kopecks
     FROM orders
     ORDER BY created_at DESC, id DESC
-    LIMIT :limit OFFSET :offset
+    LIMIT :limit
 """)
 
+# Отдельный запрос, а не `:created_at IS NULL OR …`: с OR условие не попало бы в Index Cond.
+Q4_FEED_AFTER = text("""
+    SELECT id, customer_id, seller_id, status, created_at, total_kopecks
+    FROM orders
+    WHERE (created_at, id) < (:created_at, :id)
+    ORDER BY created_at DESC, id DESC
+    LIMIT :limit
+""")
 
-def _encode_cursor(payload: dict[str, object]) -> str:
+Q4_FEED_POSITIONS = text("""
+    SELECT position, created_at, id
+    FROM (
+        SELECT created_at, id, row_number() OVER (ORDER BY created_at DESC, id DESC) AS position
+        FROM (SELECT created_at, id FROM orders ORDER BY created_at DESC, id DESC LIMIT :max_depth) AS head
+    ) AS numbered
+    WHERE position = ANY(:depths)
+""")
+
+_CURSOR_VERSION = 1
+_BIGINT_MAX = 2**63 - 1
+
+
+def _encode_cursor(created_at: datetime, order_id: int) -> str:
+    """Курсор — позиция последней выданной строки. Меняется состав полей — увеличить `_CURSOR_VERSION`."""
+    payload = {"v": _CURSOR_VERSION, "created_at": created_at.isoformat(), "id": order_id}
     return base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
 
 
-def _decode_cursor(cursor: str) -> dict[str, object]:
+def _decode_cursor(cursor: str) -> tuple[datetime, int]:
+    """Позиция (created_at, id). Всё, что не выдавал `_encode_cursor`, — `InvalidCursorError`, а не ошибка драйвера."""
     try:
         payload = json.loads(base64.urlsafe_b64decode(cursor.encode()))
     except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise InvalidCursorError(cursor) from exc
-    if not isinstance(payload, dict):
+    if not isinstance(payload, dict) or payload.get("v") != _CURSOR_VERSION:
         raise InvalidCursorError(cursor)
-    return payload
+
+    created_at, order_id = payload.get("created_at"), payload.get("id")
+    if not isinstance(created_at, str):
+        raise InvalidCursorError(cursor)
+    # bool — подкласс int; id больше bigint не принял бы драйвер
+    if not isinstance(order_id, int) or isinstance(order_id, bool) or not 0 < order_id <= _BIGINT_MAX:
+        raise InvalidCursorError(cursor)
+    try:
+        position = datetime.fromisoformat(created_at)
+        if position.tzinfo is None:
+            raise InvalidCursorError(cursor)
+        return position.astimezone(UTC), order_id
+    except (ValueError, OverflowError) as exc:  # OverflowError: дата у границы диапазона не переводится в UTC
+        raise InvalidCursorError(cursor) from exc
 
 
 async def admin_feed(conn: AsyncConnection, *, limit: int = 50, cursor: str | None = None) -> FeedPage:
     """Страница ленты. Курсор непрозрачный: клиент только передаёт обратно `next_cursor`."""
-    offset = 0
-    if cursor is not None:
-        value = _decode_cursor(cursor).get("offset")
-        if not isinstance(value, int) or value < 0:
-            raise InvalidCursorError(cursor)
-        offset = value
-    rows = (await conn.execute(Q4_ADMIN_FEED, {"limit": limit + 1, "offset": offset})).all()
+    if cursor is None:
+        result = await conn.execute(Q4_FEED_FIRST, {"limit": limit + 1})
+    else:
+        created_at, order_id = _decode_cursor(cursor)
+        result = await conn.execute(Q4_FEED_AFTER, {"created_at": created_at, "id": order_id, "limit": limit + 1})
+    rows = result.all()
     items = [FeedOrder(*row) for row in rows[:limit]]
-    next_cursor = _encode_cursor({"offset": offset + limit}) if len(rows) > limit else None
+    # Лишняя строка только показывает, что есть следующая страница. Курсор — от последней выданной.
+    next_cursor = _encode_cursor(items[-1].created_at, items[-1].id) if len(rows) > limit else None
     return FeedPage(items, next_cursor)
 
 
 async def admin_feed_cursors_at(conn: AsyncConnection, depths: Sequence[int]) -> list[str | None]:
     """Для бенчмарка: курсоры, с которых начинаются страницы на глубине `depths` (0 — первая страница, курсор None).
 
-    Курсор на глубине d — тот, что вернула бы предыдущая страница: следующая страница начинается с d-й строки ленты.
+    Курсор на глубине d — позиция d-й строки ленты: его вернула бы страница, которая ею закончилась.
+    Один запрос на все глубины: лента читается один раз до самой глубокой.
     """
-    del conn  # курсору-смещению БД не нужна
-    return [_encode_cursor({"offset": depth}) if depth else None for depth in depths]
+    max_depth = max(depths, default=0)
+    if max_depth == 0:
+        return [None for _ in depths]
+    result = await conn.execute(Q4_FEED_POSITIONS, {"max_depth": max_depth, "depths": sorted(set(depths))})
+    cursors = {position: _encode_cursor(created_at, order_id) for position, created_at, order_id in result}
+    return [cursors[depth] if depth else None for depth in depths]
 
 
 # --- Q5. Витрина региона: по 3 последних заказа каждого продавца региона ---
