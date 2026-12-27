@@ -4,3 +4,14 @@
 -- - каждая команда заканчивается `;` в конце строки — файл выполняется по одной команде, не одной транзакцией;
 -- - индексы создаются так, как их создавали бы на живой таблице в проде (§7 и §12 теории);
 -- - файл можно применить повторно без ошибок.
+SET lock_timeout = '5s';
+-- Создаём индекс для Q1 (часть 1.2)
+CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_orders_customer_id_and_created_at_and_id ON orders (customer_id, created_at, id);
+
+-- Проверка в конце файла: новые индексы добавлять выше.
+-- Упавший CREATE INDEX CONCURRENTLY оставляет невалидный индекс, а IF NOT EXISTS при повторе его молча пропускает.
+-- Удалить его здесь нельзя: DROP INDEX CONCURRENTLY не работает внутри DO. Поэтому падаем, а удаляем вручную.
+-- Внутри блока `;` не должна стоять в конце строки: по ней файл режется на команды.
+DO $$ BEGIN
+    IF EXISTS (SELECT FROM pg_index WHERE indrelid = 'orders'::regclass AND NOT indisvalid)
+    THEN RAISE EXCEPTION 'На orders есть невалидный индекс(-ы): DROP INDEX CONCURRENTLY и применить файл заново'; END IF; END $$;
