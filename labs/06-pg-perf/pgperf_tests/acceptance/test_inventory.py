@@ -1,11 +1,6 @@
-"""Часть 3: резерв остатка и промо-бюджет под конкурентной нагрузкой.
-
-До части 3 пропускаются: на стартовом коде они падают (в этом и задача). Запуск — PGPERF_PART3=1.
-Когда починишь, убери skipif: тесты становятся обычными и идут в CI.
-"""
+"""Часть 3: резерв остатка и промо-бюджет под конкурентной нагрузкой."""
 
 import asyncio
-import os
 import uuid
 
 import pytest
@@ -15,10 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from pgperf_app import inventory
 from pgperf_tests.conftest import warm_pool
 
-pytestmark = [
-    pytest.mark.asyncio,
-    pytest.mark.skipif(not os.environ.get("PGPERF_PART3"), reason="часть 3: PGPERF_PART3=1"),
-]
+pytestmark = pytest.mark.asyncio
 
 
 async def _new_stock(engine: AsyncEngine, quantity: int) -> int:
