@@ -209,17 +209,20 @@ class SellerOrder:
     total_kopecks: int
 
 
+# Для каждого продавца региона — отдельный спуск по индексу (seller_id, created_at, id) INCLUDE (total_kopecks).
+# Все колонки orders есть в индексе: новая колонка в SELECT вернёт обращения к таблице.
 Q5_REGION_LATEST = text("""
-    SELECT seller_id, id, created_at, total_kopecks
-    FROM (
-        SELECT o.seller_id, o.id, o.created_at, o.total_kopecks,
-               row_number() OVER (PARTITION BY o.seller_id ORDER BY o.created_at DESC, o.id DESC) AS rn
-        FROM orders AS o
-        JOIN sellers AS s ON s.id = o.seller_id
-        WHERE s.region = :region
-    ) AS ranked
-    WHERE rn <= :per_seller
-    ORDER BY seller_id, created_at DESC, id DESC
+    SELECT s.id AS seller_id, o.id, o.created_at, o.total_kopecks
+    FROM sellers AS s
+    CROSS JOIN LATERAL (
+        SELECT id, created_at, total_kopecks
+        FROM orders
+        WHERE seller_id = s.id
+        ORDER BY created_at DESC, id DESC
+        LIMIT :per_seller
+    ) AS o
+    WHERE s.region = :region
+    ORDER BY s.id, o.created_at DESC, o.id DESC
 """)
 
 
