@@ -48,6 +48,8 @@ class ReserveConflictError(Exception):
 
 
 # --- Часть 3. Резерв остатка ---
+# Любой UPDATE stock увеличивает version, даже если сам её не проверяет: иначе код с проверкой версии
+# (reserve_optimistic, форма правки остатка) не заметит чужую запись и затрёт её.
 
 type ReserveFn = Callable[[AsyncEngine, int, int], Awaitable[int]]
 
@@ -62,7 +64,8 @@ async def reserve_naive(engine: AsyncEngine, stock_id: int, qty: int) -> int:
             raise OutOfStockError(stock_id, qty)
         new_quantity = quantity - qty
         await conn.execute(
-            text("UPDATE stock SET quantity = :quantity WHERE id = :id"), {"quantity": new_quantity, "id": stock_id}
+            text("UPDATE stock SET quantity = :quantity, version = version + 1 WHERE id = :id"),
+            {"quantity": new_quantity, "id": stock_id},
         )
         return new_quantity
 
@@ -77,7 +80,8 @@ async def reserve_atomic(engine: AsyncEngine, stock_id: int, qty: int) -> int:
         new_quantity: int | None = (
             await conn.execute(
                 text(
-                    "UPDATE stock SET quantity = quantity - :qty WHERE id = :id AND quantity >= :qty RETURNING quantity"
+                    "UPDATE stock SET quantity = quantity - :qty, version = version + 1 "
+                    "WHERE id = :id AND quantity >= :qty RETURNING quantity"
                 ),
                 {"qty": qty, "id": stock_id},
             )
@@ -102,7 +106,7 @@ async def reserve_locked(engine: AsyncEngine, stock_id: int, qty: int) -> int:
 
         new_quantity = quantity - qty
         await conn.execute(
-            text("UPDATE stock SET quantity = :quantity WHERE id = :id"),
+            text("UPDATE stock SET quantity = :quantity, version = version + 1 WHERE id = :id"),
             {"quantity": new_quantity, "id": stock_id},
         )
         return new_quantity
@@ -156,7 +160,7 @@ async def reserve_repeatable_read(engine: AsyncEngine, stock_id: int, qty: int) 
 
                     new_quantity = quantity - qty
                     await conn.execute(
-                        text("UPDATE stock SET quantity = :quantity WHERE id = :id"),
+                        text("UPDATE stock SET quantity = :quantity, version = version + 1 WHERE id = :id"),
                         {"quantity": new_quantity, "id": stock_id},
                     )
                     return new_quantity
@@ -220,11 +224,15 @@ async def transfer(engine: AsyncEngine, from_stock_id: int, to_stock_id: int, qt
     """Переместить `qty` единиц с одного склада на другой атомарно. Не хватает — OutOfStockError."""
     async with engine.begin() as conn:
         taken = await conn.execute(
-            text("UPDATE stock SET quantity = quantity - :qty WHERE id = :id AND quantity >= :qty RETURNING id"),
+            text(
+                "UPDATE stock SET quantity = quantity - :qty, version = version + 1 "
+                "WHERE id = :id AND quantity >= :qty RETURNING id"
+            ),
             {"qty": qty, "id": from_stock_id},
         )
         if taken.first() is None:
             raise OutOfStockError(from_stock_id, qty)
         await conn.execute(
-            text("UPDATE stock SET quantity = quantity + :qty WHERE id = :id"), {"qty": qty, "id": to_stock_id}
+            text("UPDATE stock SET quantity = quantity + :qty, version = version + 1 WHERE id = :id"),
+            {"qty": qty, "id": to_stock_id},
         )

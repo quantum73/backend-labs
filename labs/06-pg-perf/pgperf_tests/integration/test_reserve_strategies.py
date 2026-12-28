@@ -31,6 +31,11 @@ async def _quantity(engine: AsyncEngine, stock_id: int) -> int:
         return (await conn.execute(text("SELECT quantity FROM stock WHERE id = :id"), {"id": stock_id})).scalar_one()
 
 
+async def _version(engine: AsyncEngine, stock_id: int) -> int:
+    async with engine.connect() as conn:
+        return (await conn.execute(text("SELECT version FROM stock WHERE id = :id"), {"id": stock_id})).scalar_one()
+
+
 LOST_UPDATE = pytest.mark.xfail(strict=True, raises=AssertionError, reason="naive: lost update")
 
 STRATEGIES = [
@@ -68,3 +73,40 @@ async def test_reserve_more_than_available_changes_nothing(engine: AsyncEngine, 
         await inventory.RESERVE_STRATEGIES[name](engine, stock_id, 3)
 
     assert await _quantity(engine, stock_id) == 2
+
+
+@pytest.mark.parametrize("reserve", STRATEGIES)
+async def test_optimistic_reserve_notices_other_strategies(engine: AsyncEngine, reserve: inventory.ReserveFn) -> None:
+    """optimistic видит чужую запись только по version: её должны увеличивать все, кто меняет остаток."""
+    stock, tasks = 20, 30
+    stock_id = await _new_stock(engine, stock)
+    await warm_pool(engine, tasks)
+
+    results = await asyncio.gather(
+        *((reserve if i % 2 else inventory.reserve_optimistic)(engine, stock_id, 1) for i in range(tasks)),
+        return_exceptions=True,
+    )
+    for result in results:
+        if isinstance(result, BaseException) and not isinstance(result, inventory.OutOfStockError):
+            raise result
+
+    assert sorted(r for r in results if isinstance(r, int)) == list(range(stock))
+    assert await _quantity(engine, stock_id) == 0
+
+
+@pytest.mark.parametrize("name", inventory.RESERVE_STRATEGIES)
+async def test_reserve_increments_version(engine: AsyncEngine, name: str) -> None:
+    stock_id = await _new_stock(engine, 5)
+
+    await inventory.RESERVE_STRATEGIES[name](engine, stock_id, 1)
+
+    assert await _version(engine, stock_id) == 1
+
+
+async def test_transfer_increments_version_of_both_stocks(engine: AsyncEngine) -> None:
+    source, target = await _new_stock(engine, 5), await _new_stock(engine, 0)
+
+    await inventory.transfer(engine, source, target, 2)
+
+    assert [await _quantity(engine, i) for i in (source, target)] == [3, 2]
+    assert [await _version(engine, i) for i in (source, target)] == [1, 1]
