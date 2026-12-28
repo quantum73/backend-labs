@@ -184,11 +184,17 @@ reserve: ReserveFn = reserve_atomic
 
 
 async def spend_promo(engine: AsyncEngine, seller_id: int, order_id: int, amount_kopecks: int) -> None:
-    """Оплатить часть заказа из промо-бюджета продавца. Сумма всех трат не должна превысить бюджет."""
+    """
+    Оплатить часть заказа из промо-бюджета продавца. Сумма всех трат не должна превысить бюджет.
+    Блокировка строки promo_budgets ставит траты одного продавца в очередь.
+    Сумму считаем после неё отдельным запросом, потому что на READ COMMITTED он видит траты,
+    закоммиченные за время ожидания.
+    """
     async with engine.begin() as conn:
         budget = (
             await conn.execute(
-                text("SELECT budget_kopecks FROM promo_budgets WHERE seller_id = :seller_id"), {"seller_id": seller_id}
+                text("SELECT budget_kopecks FROM promo_budgets WHERE seller_id = :seller_id FOR NO KEY UPDATE"),
+                {"seller_id": seller_id},
             )
         ).scalar_one()
         spent = (
