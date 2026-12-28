@@ -47,6 +47,12 @@ class ReserveConflictError(Exception):
         self.requested = requested
 
 
+class StockNotFoundError(Exception):
+    def __init__(self, stock_id: int) -> None:
+        super().__init__(f"stock {stock_id}: does not found")
+        self.stock_id = stock_id
+
+
 # --- Часть 3. Резерв остатка ---
 # Любой UPDATE stock увеличивает version, даже если сам её не проверяет: иначе код с проверкой версии
 # (reserve_optimistic, форма правки остатка) не заметит чужую запись и затрёт её.
@@ -227,6 +233,22 @@ async def spend_promo(engine: AsyncEngine, seller_id: int, order_id: int, amount
 async def transfer(engine: AsyncEngine, from_stock_id: int, to_stock_id: int, qty: int) -> None:
     """Переместить `qty` единиц с одного склада на другой атомарно. Не хватает — OutOfStockError."""
     async with engine.begin() as conn:
+        ids = (
+            await conn.execute(
+                text("SELECT id FROM stock WHERE id IN (:from_id, :to_id) ORDER BY id FOR NO KEY UPDATE"),
+                {"from_id": from_stock_id, "to_id": to_stock_id},
+            )
+        ).scalars()
+
+        not_found_stock_ids = set(
+            range(
+                min(from_stock_id, to_stock_id),
+                max(from_stock_id, to_stock_id) + 1,
+            )
+        ) - set(ids)
+        if not_found_stock_ids:
+            raise StockNotFoundError(from_stock_id if from_stock_id in not_found_stock_ids else to_stock_id)
+
         taken = await conn.execute(
             text(
                 "UPDATE stock SET quantity = quantity - :qty, version = version + 1 "
@@ -236,6 +258,7 @@ async def transfer(engine: AsyncEngine, from_stock_id: int, to_stock_id: int, qt
         )
         if taken.first() is None:
             raise OutOfStockError(from_stock_id, qty)
+
         await conn.execute(
             text("UPDATE stock SET quantity = quantity + :qty, version = version + 1 WHERE id = :id"),
             {"qty": qty, "id": to_stock_id},

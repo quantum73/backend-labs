@@ -110,3 +110,14 @@ async def test_transfer_increments_version_of_both_stocks(engine: AsyncEngine) -
 
     assert [await _quantity(engine, i) for i in (source, target)] == [3, 2]
     assert [await _version(engine, i) for i in (source, target)] == [1, 1]
+
+
+async def test_transfer_with_not_existed_stock(engine: AsyncEngine) -> None:
+    source = await _new_stock(engine, 5)
+    target = -1  # айди несуществующего склада
+
+    with pytest.raises(inventory.StockNotFoundError) as exc:
+        await inventory.transfer(engine, source, target, 2)
+
+    assert await _quantity(engine, source) == 5
+    assert exc.value.stock_id == target
