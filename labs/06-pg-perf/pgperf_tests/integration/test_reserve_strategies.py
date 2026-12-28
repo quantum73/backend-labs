@@ -112,12 +112,24 @@ async def test_transfer_increments_version_of_both_stocks(engine: AsyncEngine) -
     assert [await _version(engine, i) for i in (source, target)] == [1, 1]
 
 
-async def test_transfer_with_not_existed_stock(engine: AsyncEngine) -> None:
-    source = await _new_stock(engine, 5)
-    target = -1  # айди несуществующего склада
+async def test_transfer_between_stocks_with_gap_in_ids(engine: AsyncEngine) -> None:
+    source, removed, target = [await _new_stock(engine, quantity) for quantity in (5, 7, 0)]
+    async with engine.begin() as conn:
+        await conn.execute(text("DELETE FROM stock WHERE id = :id"), {"id": removed})
+
+    await inventory.transfer(engine, source, target, 2)
+    await inventory.transfer(engine, target, source, 1)
+
+    assert [await _quantity(engine, i) for i in (source, target)] == [4, 1]
+
+
+@pytest.mark.parametrize("missing", ["source", "target"])
+async def test_transfer_with_missing_stock_changes_nothing(engine: AsyncEngine, missing: str) -> None:
+    existing, absent = await _new_stock(engine, 5), -1
+    source, target = (absent, existing) if missing == "source" else (existing, absent)
 
     with pytest.raises(inventory.StockNotFoundError) as exc:
         await inventory.transfer(engine, source, target, 2)
 
-    assert await _quantity(engine, source) == 5
-    assert exc.value.stock_id == target
+    assert exc.value.stock_id == absent
+    assert await _quantity(engine, existing) == 5
