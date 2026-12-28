@@ -192,29 +192,33 @@ async def spend_promo(engine: AsyncEngine, seller_id: int, order_id: int, amount
     Оплатить часть заказа из промо-бюджета продавца. Сумма всех трат не должна превысить бюджет.
     Блокировка строки promo_budgets ставит траты одного продавца в очередь.
     Сумму считаем после неё отдельным запросом, потому что на READ COMMITTED он видит траты,
-    закоммиченные за время ожидания.
+    закоммиченные за время ожидания. Уровень задан явно: на REPEATABLE READ сумма была бы по старому снимку,
+    и бюджет превышался бы без единой ошибки.
     """
-    async with engine.begin() as conn:
-        budget = (
+    async with engine.connect() as connection:
+        conn = await connection.execution_options(isolation_level="READ COMMITTED")
+        async with conn.begin():
+            budget = (
+                await conn.execute(
+                    text("SELECT budget_kopecks FROM promo_budgets WHERE seller_id = :seller_id FOR NO KEY UPDATE"),
+                    {"seller_id": seller_id},
+                )
+            ).scalar_one()
+            spent = (
+                await conn.execute(
+                    text("SELECT coalesce(sum(amount_kopecks), 0) FROM promo_spends WHERE seller_id = :seller_id"),
+                    {"seller_id": seller_id},
+                )
+            ).scalar_one()
+            if spent + amount_kopecks > budget:
+                raise PromoBudgetExceededError(seller_id, amount_kopecks)
             await conn.execute(
-                text("SELECT budget_kopecks FROM promo_budgets WHERE seller_id = :seller_id FOR NO KEY UPDATE"),
-                {"seller_id": seller_id},
+                text(
+                    "INSERT INTO promo_spends (seller_id, order_id, amount_kopecks) "
+                    "VALUES (:seller_id, :order_id, :amount)"
+                ),
+                {"seller_id": seller_id, "order_id": order_id, "amount": amount_kopecks},
             )
-        ).scalar_one()
-        spent = (
-            await conn.execute(
-                text("SELECT coalesce(sum(amount_kopecks), 0) FROM promo_spends WHERE seller_id = :seller_id"),
-                {"seller_id": seller_id},
-            )
-        ).scalar_one()
-        if spent + amount_kopecks > budget:
-            raise PromoBudgetExceededError(seller_id, amount_kopecks)
-        await conn.execute(
-            text(
-                "INSERT INTO promo_spends (seller_id, order_id, amount_kopecks) VALUES (:seller_id, :order_id, :amount)"
-            ),
-            {"seller_id": seller_id, "order_id": order_id, "amount": amount_kopecks},
-        )
 
 
 # --- Часть 4. Перемещение остатка между складами ---
