@@ -4,7 +4,6 @@
 """
 
 import asyncio
-import os
 import uuid
 
 import pytest
@@ -14,10 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from pgperf_app import inventory
 from pgperf_tests.conftest import warm_pool
 
-pytestmark = [
-    pytest.mark.asyncio,
-    pytest.mark.skipif(not os.environ.get("PGPERF_PART4"), reason="часть 4: PGPERF_PART4=1"),
-]
+pytestmark = pytest.mark.asyncio
 
 
 async def _two_warehouses(engine: AsyncEngine, a: int, b: int) -> tuple[int, int]:
