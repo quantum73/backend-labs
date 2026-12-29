@@ -1,0 +1,36 @@
+# PostgreSQL для замеров на 10M строк (порт 5436: 5433–5435 заняты лабами 3–5).
+#   docker compose -f labs/06-pg-perf/compose.yaml up -d
+#   uv run pgperf setup --orders 10000000      # ≈1–2 мин, данные живут в volume между перезапусками
+# Настройки ниже — не «продакшен-тюнинг», а условия, при которых замеры воспроизводимы и сравнимы.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: pgperf
+      POSTGRES_PASSWORD: pgperf
+      POSTGRES_DB: pgperf
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements   # статистика по запросам (§9 теории)
+      - -c
+      - track_io_timing=on                              # время ввода-вывода в EXPLAIN и pg_stat_statements
+      - -c
+      - shared_buffers=1GB                              # горячий набор индексов помещается в кеш
+      - -c
+      - max_wal_size=4GB                                # загрузка 10M строк без лишних чекпоинтов
+      - -c
+      - log_lock_waits=on                               # ожидания блокировок дольше deadlock_timeout — в лог
+    shm_size: 1g
+    ports:
+      - "5436:5432"
+    volumes:
+      - pgperf-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pgperf -d pgperf"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+volumes:
+  pgperf-data:
