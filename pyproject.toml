@@ -63,6 +63,7 @@ ignore = [
 "**/checkout_tests/**" = ["S101", "PLR2004", "ARG", "S311"]   # тесты лабы 4: пакет не tests (см. lab.md)
 "**/loyalty_tests/**" = ["S101", "PLR2004", "ARG", "S311"] # тесты лабы 5
 "**/pgperf_tests/**" = ["S101", "PLR2004", "ARG", "S311"]  # тесты лабы 6
+"**/pgscale_tests/**" = ["S101", "PLR2004", "ARG", "S311"]  # тесты лабы 7
 
 [tool.ruff.lint.isort]
 known-first-party = [
@@ -73,6 +74,7 @@ known-first-party = [
   "checkout_app",
   "loyalty_app",
   "pgperf_app",
+  "pgscale_app",
 ]
 
 [tool.ruff.format]

@@ -1,0 +1,72 @@
+# Кластер лабы 7: primary (5437) → асинхронная реплика (5438), перед ними PgBouncer (6437).
+#   docker compose -f labs/07-pg-scale/compose.yaml up -d --wait
+#   uv run pgscale setup
+# Порты 5433–5436 заняты лабами 3–6. Пароли здесь — только для локального стенда.
+name: pgscale
+
+services:
+  primary:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: shop
+    command:
+      - postgres
+      - -c
+      - max_connections=60              # намеренно мало: лимит соединений должен быть виден на ноутбуке
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - max_slot_wal_keep_size=4GB      # отключённая реплика не должна заполнить диск primary
+      - -c
+      - log_lock_waits=on
+    shm_size: 512m
+    ports: ["5437:5432"]
+    volumes:
+      - primary-data:/var/lib/postgresql
+      - ./docker/init-primary.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+    healthcheck: &pg-health
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d shop"]   # -h: во время initdb сервер слушает только сокет
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  replica:
+    image: postgres:18-alpine
+    user: postgres
+    entrypoint: ["sh", "/usr/local/bin/start-replica.sh"]
+    environment:
+      PGPASSWORD: replicator
+    command:                            # те же настройки, что у primary: max_connections на реплике не может быть меньше
+      - -c
+      - max_connections=60
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - cluster_name=replica            # это имя видно на primary в pg_stat_replication.application_name
+    shm_size: 512m
+    ports: ["5438:5432"]
+    volumes:
+      - replica-data:/var/lib/postgresql
+      - ./docker/start-replica.sh:/usr/local/bin/start-replica.sh:ro
+    depends_on:
+      primary: { condition: service_healthy }
+    healthcheck: *pg-health
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.2-p0
+    ports: ["6437:6432"]
+    volumes:
+      - ./pgbouncer:/etc/pgbouncer:ro   # каталог, а не файл: иначе контейнер не увидит правку файла редактором
+    depends_on:
+      primary: { condition: service_healthy }
+      replica: { condition: service_healthy }
+
+volumes:
+  primary-data:
+  replica-data:
