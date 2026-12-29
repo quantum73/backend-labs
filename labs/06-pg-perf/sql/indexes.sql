@@ -11,6 +11,11 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_orders_customer_id_and_created_at_and
 CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_orders_sellers_paid_queue ON orders (seller_id, created_at, id) WHERE status = 'paid';
 -- Создаём покрывающий индекс для Q3 (часть 1.4): поле id нужно для Q5
 CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_orders_seller_id_and_created_at_with_total_kopecks ON orders (seller_id, created_at, id) INCLUDE (total_kopecks);
+-- Удаляем лишние индексы (часть 4.3), после создания новых: иначе запросы остались бы без индекса на время построения.
+-- Дубль: seller_id — первая колонка ix_orders_seller_id_and_created_at_with_total_kopecks
+DROP INDEX CONCURRENTLY IF EXISTS ix_orders_seller_id;
+-- Использовался только в count(*) по всей таблице как самый маленький; для status = 'paid' есть частичный индекс
+DROP INDEX CONCURRENTLY IF EXISTS ix_orders_status;
 
 -- Проверка в конце файла: новые индексы добавлять выше.
 -- Упавший CREATE INDEX CONCURRENTLY оставляет невалидный индекс, а IF NOT EXISTS при повторе его молча пропускает.
