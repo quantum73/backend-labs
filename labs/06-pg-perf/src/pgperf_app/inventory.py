@@ -24,6 +24,12 @@ async def _pause_before_retry(attempt: int) -> None:
         await asyncio.sleep(random.uniform(0, min(RETRY_MAX_DELAY, RETRY_BASE_DELAY * 2 ** (attempt - 1))))  # noqa: S311
 
 
+def _require_positive(qty: int) -> None:
+    """Отрицательное `qty` прошло бы проверку остатка: резерв добавил бы товар, `transfer` увёз бы его обратно."""
+    if qty < 1:
+        raise ValueError(f"qty must be at least 1, got {qty}")
+
+
 class OutOfStockError(Exception):
     def __init__(self, stock_id: int, requested: int) -> None:
         super().__init__(f"stock {stock_id}: not enough to reserve {requested}")
@@ -62,6 +68,7 @@ type ReserveFn = Callable[[AsyncEngine, int, int], Awaitable[int]]
 
 async def reserve_naive(engine: AsyncEngine, stock_id: int, qty: int) -> int:
     """Списать `qty` с остатка; вернуть новый остаток. Не хватает — OutOfStockError, остаток не меняется."""
+    _require_positive(qty)
     async with engine.begin() as conn:
         quantity: int = (
             await conn.execute(text("SELECT quantity FROM stock WHERE id = :id"), {"id": stock_id})
@@ -82,6 +89,7 @@ async def reserve_atomic(engine: AsyncEngine, stock_id: int, qty: int) -> int:
     После ожидания блокировки UPDATE сверяет WHERE со свежей версией строки.
     Неизвестный `stock_id` - тоже OutOfStockError: по пустому ответу его не отличить от нехватки.
     """
+    _require_positive(qty)
     async with engine.begin() as conn:
         new_quantity: int | None = (
             await conn.execute(
@@ -100,6 +108,7 @@ async def reserve_atomic(engine: AsyncEngine, stock_id: int, qty: int) -> int:
 
 async def reserve_locked(engine: AsyncEngine, stock_id: int, qty: int) -> int:
     """Строка заблокирована с чтения до коммита - остальные ждут на SELECT и читают уже новый остаток."""
+    _require_positive(qty)
     async with engine.begin() as conn:
         quantity: int = (
             await conn.execute(
@@ -120,6 +129,7 @@ async def reserve_locked(engine: AsyncEngine, stock_id: int, qty: int) -> int:
 
 async def reserve_optimistic(engine: AsyncEngine, stock_id: int, qty: int) -> int:
     """Чтение без блокировки, запись — только если версия не изменилась. Конфликт — ноль обновлённых строк."""
+    _require_positive(qty)
     for attempt in range(RESERVE_ATTEMPTS):
         await _pause_before_retry(attempt)
         async with engine.begin() as conn:
@@ -149,6 +159,7 @@ async def reserve_optimistic(engine: AsyncEngine, stock_id: int, qty: int) -> in
 
 async def reserve_repeatable_read(engine: AsyncEngine, stock_id: int, qty: int) -> int:
     """Логика naive, но запись поверх чужого изменения PostgreSQL отменяет с 40001. Повторяем вместе с чтением."""
+    _require_positive(qty)
     for attempt in range(RESERVE_ATTEMPTS):
         await _pause_before_retry(attempt)
         try:
@@ -237,6 +248,7 @@ async def transfer(engine: AsyncEngine, from_stock_id: int, to_stock_id: int, qt
 
     Сначала блокируем обе строки по возрастанию id: у встречных перемещений порядок один, поэтому нет deadlock.
     """
+    _require_positive(qty)
     async with engine.begin() as conn:
         rows = await conn.execute(
             text("SELECT id FROM stock WHERE id IN (:from_id, :to_id) ORDER BY id FOR NO KEY UPDATE"),

@@ -133,3 +133,27 @@ async def test_transfer_with_missing_stock_changes_nothing(engine: AsyncEngine, 
 
     assert exc.value.stock_id == absent
     assert await _quantity(engine, existing) == 5
+
+
+@pytest.mark.parametrize("qty", [0, -5])
+@pytest.mark.parametrize("reserve", inventory.RESERVE_STRATEGIES.values(), ids=inventory.RESERVE_STRATEGIES.keys())
+async def test_reserve_rejects_non_positive_quantity(
+    engine: AsyncEngine, reserve: inventory.ReserveFn, qty: int
+) -> None:
+    stock_id = await _new_stock(engine, 10)
+
+    with pytest.raises(ValueError, match="qty must be at least 1"):
+        await reserve(engine, stock_id, qty)
+
+    assert (await _quantity(engine, stock_id), await _version(engine, stock_id)) == (10, 0)
+
+
+@pytest.mark.parametrize("qty", [0, -5])
+async def test_transfer_rejects_non_positive_quantity(engine: AsyncEngine, qty: int) -> None:
+    source, target = await _new_stock(engine, 10), await _new_stock(engine, 10)
+
+    with pytest.raises(ValueError, match="qty must be at least 1"):
+        await inventory.transfer(engine, source, target, qty)
+
+    assert [await _quantity(engine, i) for i in (source, target)] == [10, 10]
+    assert [await _version(engine, i) for i in (source, target)] == [0, 0]
