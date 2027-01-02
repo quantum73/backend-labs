@@ -16,7 +16,7 @@ dev = [
     "pytest-repeat>=0.9.4",
     "pytest-xdist>=3.9.0",
     "ruff>=0.17.8",
-    "testcontainers[postgres]>=4.15.0",
+    "testcontainers[postgres]>=4.16.0",
     "time-machine>=3.6.0",
 ]
 
